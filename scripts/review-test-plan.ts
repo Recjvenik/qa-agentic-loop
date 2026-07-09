@@ -48,6 +48,9 @@ function loadCases(): TestCase[] {
 }
 
 function saveCases(cases: TestCase[]): boolean {
+  for (const tc of cases) {
+    delete (tc as any)._edited;
+  }
   try {
     validateTestCases(cases);
   } catch (e) {
@@ -215,6 +218,7 @@ async function main() {
   let rejectedCount = 0;
   let editedCount = 0;
   let quit = false;
+  const editedThisSession = new Set<TestCase>();
 
   for (const tc of toReview) {
     if (quit) break;
@@ -236,6 +240,7 @@ async function main() {
       }
       if (answer === 'e') {
         await editCase(rl, tc);
+        editedThisSession.add(tc);
         saveCases(cases);
         continue;
       }
@@ -261,9 +266,8 @@ async function main() {
       tc.reviewedAt = new Date().toISOString();
       if (notes) tc.reviewNotes = notes;
       else delete tc.reviewNotes;
-      if ((tc as any)._edited) {
+      if (editedThisSession.has(tc)) {
         editedCount += 1;
-        delete (tc as any)._edited;
       }
 
       const saved = saveCases(cases);

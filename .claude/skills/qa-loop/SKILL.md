@@ -169,7 +169,7 @@ spec, and fixing it after Stage 4 costs a false "READY FOR QA".
    decisions must still be written to `test-cases.json` via
    `npm run review` (or a direct edit they confirm), not silently assumed.
 5. Before starting Stage 2, always re-check status:
-   `node scripts/review-test-plan.js --list`
+   `npm run review -- --list`
    - When `test-cases.json` holds more than one story, scope either command
      to just the story you're working on:
      `npm run review -- --story <storyId> --list`
@@ -289,7 +289,7 @@ full-suite run where every fix means a full re-run to see if it worked.
 
 ## Stage 4 — Report + Triage
 
-1. Run: `node scripts/generate-report.js`
+1. Run: `npm run report:generate`
    This merges `playwright-results.json` with `test-cases.json` (matching on
    the `TC-xxx` id embedded in each test title) and produces
    `qa-artifacts/report.html` with pass/fail counts broken down by priority.

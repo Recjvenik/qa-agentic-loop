@@ -36,7 +36,7 @@ qa-artifacts/playwright-results.json + playwright-report/
 qa-artifacts/report.html   →  READY FOR QA / NOT READY
 ```
 
-The review gate is not optional and not cosmetic: `scripts/generate-report.js`
+The review gate is not optional and not cosmetic: `scripts/generate-report.ts`
 will refuse a `READY FOR QA` verdict if any P0/P1 case is still
 `pending_review`, even if its test happens to pass — a passing test written
 from an unreviewed assumption isn't evidence of anything.
@@ -135,14 +135,14 @@ otherwise inferred by the planner from business criticality:
 | P2 | Cosmetic / rare edge case | Failure noted, does not block the verdict |
 
 This mapping lives in `qa-artifacts/test-cases.schema.json` and is enforced
-in the wording of the skill (Stage 1) and in `scripts/generate-report.js`
+in the wording of the skill (Stage 1) and in `scripts/generate-report.ts`
 (the verdict logic). Adjust the P0/P1 gating logic in
-`scripts/generate-report.js` (`readyForQa`) if your team wants different
+`scripts/generate-report.ts` (`readyForQa`) if your team wants different
 rules — e.g. gate on P0 only, or allow N flaky P1 retries.
 
 ## Wiring this into a pre-PR / pre-push check
 
-Because `generate-report.js` exits non-zero when the verdict is `NOT READY`,
+Because `generate-report.ts` exits non-zero when the verdict is `NOT READY`,
 you can gate on it directly:
 
 ```bash
@@ -162,7 +162,7 @@ add a parallel `qa-loop-backend` skill that:
 - Stage 2: writes pytest/DRF `APITestCase` tests instead of Playwright specs
 - Stage 3: runs `pytest --json-report`
 - Stage 4: reuses the same `test-cases.json` shape and a backend variant of
-  `generate-report.js` (or extend the existing one to merge both JSON shapes
+  `generate-report.ts` (or extend the existing one to merge both JSON shapes
   into one combined report)
 
 Keeping the `test-cases.json` schema shared across FE/BE means one report can
@@ -174,8 +174,8 @@ eventually show a single "ready for QA" verdict across both layers.
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
 playwright.config.ts                ← local runner config
 package.json                        ← scripts: test, report:generate, ...
-scripts/generate-report.js          ← merges results + test-cases → report.html
-scripts/review-test-plan.js         ← Stage 1.5: engineer approves/rejects the test plan
+scripts/generate-report.ts          ← merges results + test-cases → report.html
+scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects the test plan
 qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2
 qa-artifacts/test-cases.json        ← Stage 1 output (example included)
 qa-artifacts/playwright-results.json← Stage 3 output (generated on test run)
