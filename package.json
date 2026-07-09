@@ -21,6 +21,8 @@
     "tsx": "^4.16.5",
     "eslint": "^9.9.1",
     "eslint-plugin-playwright": "^1.6.2",
-    "@typescript-eslint/parser": "^8.3.0"
+    "@typescript-eslint/parser": "^8.3.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1"
   }
 }
