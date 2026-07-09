@@ -266,14 +266,15 @@ async function main() {
         delete (tc as any)._edited;
       }
 
-      if (statusMap[answer] === 'approved') approvedCount += 1;
-      if (statusMap[answer] === 'needs_changes') changesCount += 1;
-      if (statusMap[answer] === 'rejected') rejectedCount += 1;
-
       const saved = saveCases(cases);
       if (!saved) {
         continue; // invalid state (e.g. zero steps) -- let them fix it before deciding again
       }
+
+      if (statusMap[answer] === 'approved') approvedCount += 1;
+      if (statusMap[answer] === 'needs_changes') changesCount += 1;
+      if (statusMap[answer] === 'rejected') rejectedCount += 1;
+
       decided = true;
     }
   }
