@@ -5,12 +5,17 @@
   "type": "array",
   "items": {
     "type": "object",
-    "required": ["id", "title", "source", "priority", "steps", "expected"],
+    "required": ["id", "storyId", "title", "source", "priority", "steps", "expected"],
     "properties": {
       "id": {
         "type": "string",
         "pattern": "^TC-[0-9]{3,}$",
         "description": "Stable id, reused across runs so history stays traceable. Also embedded in the Playwright test title."
+      },
+      "storyId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Groups cases by originating Jira ticket/story, e.g. 'JIRA-1234' or a descriptive slug when no ticket exists (e.g. 'NIRF-OTHER-DETAILS'). Case ids (TC-xxx) are only unique within a storyId, not globally, once multiple stories share this file."
       },
       "title": {
         "type": "string",

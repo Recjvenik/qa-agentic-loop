@@ -1,6 +1,7 @@
 [
   {
     "id": "TC-001",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Listing loads with correct columns, header, and default sort (Updated desc)",
     "source": "PRD §\"Listing Context\"/\"Table Structure\"/\"Default Sorting\" (lines 110-138)",
     "priority": "P1",
@@ -19,6 +20,7 @@
   },
   {
     "id": "TC-002",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Delete: confirmation modal cancel/confirm flow removes the record",
     "source": "PRD §\"Delete Action\" (lines 168-183)",
     "priority": "P0",
@@ -40,6 +42,7 @@
   },
   {
     "id": "TC-003",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Edit icon navigates to the Edit form in edit mode for the correct record",
     "source": "PRD §\"Edit Action\" (lines 155-166)",
     "priority": "P1",
@@ -57,6 +60,7 @@
   },
   {
     "id": "TC-004",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Empty state shown when filters produce no matching records",
     "source": "PRD §\"Empty State\" (lines 185-198)",
     "priority": "P1",
@@ -74,6 +78,7 @@
   },
   {
     "id": "TC-005",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Selecting Report Year narrows the available Domain and Status options",
     "source": "PRD §\"Interdependent Behavior\" (lines 30-39)",
     "priority": "P1",
@@ -92,6 +97,7 @@
   },
   {
     "id": "TC-006",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "A selection that becomes invalid due to another filter change is automatically cleared",
     "source": "PRD §\"Interdependent Behavior\" (lines 41-43) -- NOTE: code review of otherDetailsPages.js (handleReportYearChange/handleDomainChange/handleStatusChange, lines 204-206) and nirfData.js found no logic that clears a stale selection; only the explicit Clear button resets filters (clearFilters, lines 208-212). This case is expected to surface a real gap between the PRD and current implementation.",
     "priority": "P1",
@@ -110,6 +116,7 @@
   },
   {
     "id": "TC-007",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Search button is gated on filter selection and applies AND filtering only on click",
     "source": "PRD §\"Filter Application\" (lines 45-52) + §\"State Handling\" (lines 63-68)",
     "priority": "P1",
@@ -129,6 +136,7 @@
   },
   {
     "id": "TC-008",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Clear resets all filters, dropdown options, and restores the full dataset",
     "source": "PRD §\"Clear Behavior\" (lines 54-61)",
     "priority": "P1",
@@ -146,6 +154,7 @@
   },
   {
     "id": "TC-009",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Status badge tone matches publishing status (Published=green, Unpublished=amber)",
     "source": "PRD §\"Status Representation\" (lines 150-153)",
     "priority": "P2",
@@ -162,6 +171,7 @@
   },
   {
     "id": "TC-010",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "Pagination controls change page and rows-per-page without breaking the table",
     "source": "inferred from Pagination usage in otherDetailsPages.js (lines 358-366) and nirfShared.js Pagination component",
     "priority": "P2",
@@ -179,6 +189,7 @@
   },
   {
     "id": "TC-011",
+    "storyId": "NIRF-OTHER-DETAILS",
     "title": "'Add NIRF Data +' link navigates to the Add form for the same college",
     "source": "inferred from otherDetailsPages.js:314",
     "priority": "P2",
