@@ -11,6 +11,12 @@ export function tableRows(page: Page): Locator {
   return page.locator(`.${APP_PREFIX}-table tbody tr`);
 }
 
+// The list's first fetch briefly renders as 0 rows while nirfOtherDetailListLoading
+// is true -- callers that snapshot a "before" row count must wait past this,
+// or they'll capture 0 instead of the real baseline. Polls for a positive
+// signal (rows or the real empty state) rather than "Loading..." being
+// hidden -- that element doesn't exist at all before React's first render,
+// so toBeHidden() on it passes trivially before the fetch even starts.
 export async function waitForListLoaded(page: Page) {
   await expect(async () => {
     const hasRows = await tableRows(page).count();
