@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "QA Loop Test Case",
+  "description": "One entry per test case in qa-artifacts/test-cases.json. Produced by Stage 1 (Test Planner), consumed by Stage 2 (Test Writer) and Stage 4 (Report).",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["id", "title", "source", "priority", "steps", "expected"],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^TC-[0-9]{3,}$",
+        "description": "Stable id, reused across runs so history stays traceable. Also embedded in the Playwright test title."
+      },
+      "title": {
+        "type": "string",
+        "description": "Short, human-readable description of the behavior under test."
+      },
+      "source": {
+        "type": "string",
+        "description": "Where this case came from, e.g. 'JIRA-1234 AC#2', 'PRD §3.2', or 'inferred from CheckoutForm.tsx:88'."
+      },
+      "priority": {
+        "type": "string",
+        "enum": ["P0", "P1", "P2"],
+        "description": "P0 = critical path / data loss / auth / payment. P1 = core feature flow. P2 = cosmetic or rare edge case."
+      },
+      "steps": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "description": "Ordered, human-readable steps a person could follow without opening the code."
+      },
+      "expected": {
+        "type": "string",
+        "description": "The observable expected outcome."
+      },
+      "status": {
+        "type": "string",
+        "enum": ["not_generated", "generated", "passed", "failed", "flaky"],
+        "default": "not_generated",
+        "description": "Filled in by Stage 2/3/4; not required from Stage 1."
+      },
+      "specFile": {
+        "type": "string",
+        "description": "Path to the generated Playwright spec once Stage 2 has run, e.g. tests/generated/TC-004-empty-shipping-address.spec.ts"
+      },
+      "reviewStatus": {
+        "type": "string",
+        "enum": ["pending_review", "approved", "needs_changes", "rejected"],
+        "default": "pending_review",
+        "description": "Human checkpoint between Stage 1 (planning) and Stage 2 (writing). Set by the engineer via `npm run review`, not by the agent. Stage 2 must only generate specs for 'approved' cases."
+      },
+      "reviewNotes": {
+        "type": "string",
+        "description": "Optional free-text note from the reviewing engineer, e.g. why a case was rejected or what to change. Read by Stage 1 when revising a 'needs_changes' case."
+      },
+      "reviewedBy": {
+        "type": "string",
+        "description": "Who reviewed this case (name or username). Set by `npm run review`."
+      },
+      "reviewedAt": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Timestamp of the review decision. Set by `npm run review`."
+      }
+    }
+  }
+}

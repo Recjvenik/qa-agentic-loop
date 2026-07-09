@@ -1,0 +1,8 @@
+node_modules/
+.env
+tests/setup/storageState.json
+tests/setup/session-cookies.local.json
+qa-artifacts/playwright-results.json
+qa-artifacts/report.html
+playwright-report/
+test-results/

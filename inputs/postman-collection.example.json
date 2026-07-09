@@ -1,0 +1,40 @@
+{
+  "info": {
+    "name": "CMS API — example collection",
+    "description": "Placeholder. Replace with your exported Postman collection (right-click collection → Export → Collection v2.1). The qa-loop skill reads this for exact field names/types, enum values, example payloads, a login/auth request (for Stage 2 session setup), and list/filter response shapes.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/auth/login", "host": ["{{baseUrl}}"], "path": ["api", "auth", "login"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Content - Create (example)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{baseUrl}}/api/content", "host": ["{{baseUrl}}"], "path": ["api", "content"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Example title\",\n  \"status\": \"draft\",\n  \"category\": \"news\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Content - List (example)",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/api/content?status=published", "host": ["{{baseUrl}}"], "path": ["api", "content"], "query": [{ "key": "status", "value": "published" }] }
+      }
+    }
+  ]
+}

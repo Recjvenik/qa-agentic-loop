@@ -1,0 +1,28 @@
+import { test as setup, expect } from '@playwright/test';
+
+// This runs once before the rest of the suite (wired as the "setup" project
+// in playwright.config.ts). It logs in and saves cookies/localStorage to
+// storageState.json so every other test starts already authenticated.
+//
+// TO USE: copy this file to tests/setup/auth.setup.ts and replace the
+// selectors/credentials below with your actual login form — or, if a
+// Postman collection with a login/auth request is available, call that
+// endpoint directly via the `request` fixture instead of driving the UI.
+// The qa-loop skill does this automatically during Stage 2; this file is
+// just the template it starts from.
+
+const STORAGE_STATE_PATH = 'tests/setup/storageState.json';
+
+setup('authenticate', async ({ page }) => {
+  await page.goto('/login');
+
+  // Replace with real field labels/selectors from your login component.
+  await page.getByLabel('Username').fill(process.env.CMS_QA_USERNAME || 'REPLACE_ME');
+  await page.getByLabel('Password').fill(process.env.CMS_QA_PASSWORD || 'REPLACE_ME');
+  await page.getByRole('button', { name: 'Log in' }).click();
+
+  // Replace with something that reliably confirms login succeeded.
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+
+  await page.context().storageState({ path: STORAGE_STATE_PATH });
+});

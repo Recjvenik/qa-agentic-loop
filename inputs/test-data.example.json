@@ -1,0 +1,16 @@
+{
+  "_comment": "Real seed data and test accounts for generated tests to use, instead of the agent inventing plausible-looking values. Secrets are referenced as env:VAR_NAME (resolved from a local .env file, which is gitignored) — never put literal passwords/tokens in this file.",
+
+  "auth": {
+    "loginUrl": "/login",
+    "testUser": {
+      "username": "qa.tester",
+      "password": "env:CMS_QA_PASSWORD"
+    }
+  },
+
+  "seedData": {
+    "existingArticle": { "title": "QA Seed Article - do not delete", "id": "1042" },
+    "categoryForFilterTest": "Announcements"
+  }
+}
