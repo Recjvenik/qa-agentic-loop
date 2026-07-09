@@ -12,7 +12,8 @@
     "report:open": "tsx scripts/generate-report.ts --open",
     "install:browsers": "playwright install --with-deps chromium",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint tests"
+    "lint": "eslint tests",
+    "verify": "npm run typecheck && npm run lint"
   },
   "devDependencies": {
     "@playwright/test": "^1.48.0",

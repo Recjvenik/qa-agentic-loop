@@ -229,6 +229,11 @@ matching file yet in `tests/generated/`:
    field value exists, read the actual component file — or the Postman
    collection's example payloads/responses, if provided — to confirm before
    writing the assertion.
+9. After writing (or editing) a spec, run `npm run verify` (typecheck +
+   lint). Fix any error before moving to Stage 2.5 — a locator/import typo
+   caught here is a one-line fix; the same typo caught only by a failing
+   Stage 2.5 dry-run wastes a full Playwright run figuring out what should
+   have been a compiler error.
 
 ## Stage 2.5 — Dry-run each spec (do not batch this)
 

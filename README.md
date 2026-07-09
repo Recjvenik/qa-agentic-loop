@@ -146,7 +146,7 @@ Because `generate-report.js` exits non-zero when the verdict is `NOT READY`,
 you can gate on it directly:
 
 ```bash
-npm test && npm run report:generate
+npm run verify && npm test && npm run report:generate
 ```
 
 in a pre-push git hook, or as a CI job step, failing the pipeline the same
