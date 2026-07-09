@@ -115,6 +115,13 @@ interaction per test.
 6. Write `qa-artifacts/test-cases.json` conforming to
    `qa-artifacts/test-cases.schema.json`. Each test case must have:
    - a clear `title` and `steps` a human could follow without the code open
+   - a `storyId` identifying which ticket/story this case belongs to — the
+     Jira key if one exists (e.g. `JIRA-1234`), otherwise a short descriptive
+     slug (e.g. `NIRF-OTHER-DETAILS`) if none was provided. `test-cases.json`
+     can hold cases from multiple stories at once; ids (`TC-xxx`) only need
+     to be unique *within* a `storyId`, not globally. Reuse an existing
+     `storyId` exactly (don't introduce a second spelling of the same story)
+     when adding cases for a story that already has some.
    - a `source` field citing where it came from (ticket AC #, PRD section, or
      "inferred from <file>:<line>")
    - a `priority` of `P0` / `P1` / `P2`, derived from (in order of
@@ -163,6 +170,9 @@ spec, and fixing it after Stage 4 costs a false "READY FOR QA".
    `npm run review` (or a direct edit they confirm), not silently assumed.
 5. Before starting Stage 2, always re-check status:
    `node scripts/review-test-plan.js --list`
+   - When `test-cases.json` holds more than one story, scope either command
+     to just the story you're working on:
+     `npm run review -- --story <storyId> --list`
    - Any case still `pending_review` → do not generate a spec for it yet.
    - Any case `needs_changes` → go back to Stage 1 for *that case only*,
      revise it using the engineer's `reviewNotes`, reset it to
@@ -309,8 +319,11 @@ override.
 ## Notes
 
 - This loop is designed to be re-run cheaply. On a second pass for the same
-  ticket, Stage 1 should reuse existing `TC-xxx` ids and only add/update
-  cases for what actually changed, rather than regenerating everything.
+  ticket, Stage 1 should reuse existing `TC-xxx` ids *within that story's
+  `storyId`* and only add/update cases for what actually changed, rather
+  than regenerating everything. A new, unrelated story gets its own
+  `storyId` and can safely reuse `TC-001`, `TC-002`, etc. — uniqueness is
+  per-story, not global (see Stage 1 step 6).
 - Keep `qa-artifacts/test-cases.json` under version control — it's the
   durable "what we've verified" record for the project, equivalent to a
   regression suite manifest.
