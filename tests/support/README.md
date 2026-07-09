@@ -5,6 +5,15 @@ new field/interaction patterns in your app. This is what keeps many similar
 CMS panels (listing pages, add/edit forms) from each accumulating their own
 slightly-different, slightly-brittle interaction code.
 
+## Selector prefix configuration
+
+`field-helpers.ts` and `listing-helpers.ts` locate elements by a shared class
+prefix (`app-config.ts`'s `APP_PREFIX`/`SELECT_PREFIX`), defaulting to `nirf`
+to match this app's current `nirf-*` / `nirf-select` conventions. Set
+`QA_APP_PREFIX` in `.env` to reuse these same helpers against a different
+panel or app that follows the same prefix-based class convention with a
+different prefix — no helper code changes needed.
+
 Expected helpers, added on first need rather than all up front:
 
 - `field-helpers.ts` — one function per field type: text, rich text (iframe

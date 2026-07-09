@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import {
   tableRows,
   rowCells,
+  idCells,
   clickDeleteIcon,
   deleteModal,
   cancelDelete,
@@ -33,6 +34,6 @@ test('TC-002: delete confirmation modal cancel/confirm flow removes the record',
   await expectToast(page, 'Record deleted successfully');
   await expect(deleteModal(page)).toBeHidden();
 
-  const remainingIds = await page.locator('.nirf-table tbody tr td:first-child').allInnerTexts();
+  const remainingIds = await idCells(page).allInnerTexts();
   expect(remainingIds).not.toContain(targetId);
 });
