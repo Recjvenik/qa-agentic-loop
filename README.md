@@ -41,6 +41,27 @@ will refuse a `READY FOR QA` verdict if any P0/P1 case is still
 `pending_review`, even if its test happens to pass — a passing test written
 from an unreviewed assumption isn't evidence of anything.
 
+`test-cases.json` is schema-validated (`scripts/validate-test-cases.ts`, via
+`ajv`) every time `npm run review` or `npm run report:generate` loads it, so
+a malformed case (missing field, duplicate id, duplicate `specFile`) fails
+loudly instead of silently corrupting the report.
+
+## Multiple stories in one test-cases.json
+
+Every test case has a `storyId` (the Jira key, e.g. `JIRA-1234`, or a short
+descriptive slug if there's no ticket). Case ids (`TC-xxx`) only need to be
+unique *within* a `storyId`, not globally, so a second, unrelated story can
+reuse `TC-001` without colliding with the first. Scope either script to one
+story at a time with `--story`:
+
+```bash
+npm run review -- --story JIRA-1234 --list
+npm run review -- --story JIRA-1234
+```
+
+`report:generate` groups the HTML report into one section per story
+automatically — no flag needed there.
+
 The full instructions for each stage live in
 [`.claude/skills/qa-loop/SKILL.md`](.claude/skills/qa-loop/SKILL.md) — that
 file is what Claude Code actually reads and follows. Everything else in this
@@ -140,6 +161,18 @@ in the wording of the skill (Stage 1) and in `scripts/generate-report.ts`
 `scripts/generate-report.ts` (`readyForQa`) if your team wants different
 rules — e.g. gate on P0 only, or allow N flaky P1 retries.
 
+## Quality gates for generated specs
+
+```bash
+npm run typecheck   # tsc --noEmit over tests/**/*.ts, scripts/**/*.ts
+npm run lint        # eslint-plugin-playwright over tests/**/*.ts
+npm run verify       # both, together — this is what Stage 2 runs after writing each spec
+```
+
+`verify` catches a locator/import typo or a common Playwright anti-pattern
+(conditional assertions, an accidentally-committed `.skip()`) before the
+slower Stage 3 full-suite run ever sees it.
+
 ## Wiring this into a pre-PR / pre-push check
 
 Because `generate-report.ts` exits non-zero when the verdict is `NOT READY`,
@@ -173,16 +206,21 @@ eventually show a single "ready for QA" verdict across both layers.
 ```
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
 playwright.config.ts                ← local runner config
-package.json                        ← scripts: test, report:generate, ...
-scripts/generate-report.ts          ← merges results + test-cases → report.html
-scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects the test plan
-qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2
+eslint.config.js                    ← eslint-plugin-playwright rules for tests/**/*.ts
+package.json                        ← scripts: test, typecheck, lint, verify, review, report:generate, ...
+scripts/generate-report.ts          ← merges results + test-cases → report.html, grouped by storyId
+scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects the test plan (--story to scope)
+scripts/validate-test-cases.ts      ← ajv schema validation, shared by both scripts above
+scripts/types.ts                    ← the TestCase type both scripts and the validator share
+qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2 (storyId required)
 qa-artifacts/test-cases.json        ← Stage 1 output (example included)
 qa-artifacts/playwright-results.json← Stage 3 output (generated on test run)
 qa-artifacts/report.html            ← Stage 4 output (generated on report run)
 tests/generated/*.spec.ts           ← Stage 2 output (example included)
 tests/setup/auth.setup.ts.example   ← copy to auth.setup.ts to enable storageState reuse
 tests/support/README.md             ← convention for shared field/listing helpers
+tests/support/app-config.ts         ← QA_APP_PREFIX-driven selector prefix, shared by both helper files
+TEST_DATA_STRATEGY.md               ← why the one destructive test (delete flow) isn't self-seeding yet
 inputs/*.example.md                 ← example ticket + PRD
 inputs/postman-collection.example.json ← example collection shape (auth, seed data, enums)
 inputs/test-data.example.json       ← example seed data / test accounts (env:VAR_NAME secrets)
@@ -199,6 +237,11 @@ playwright-report/                  ← Playwright's own trace/screenshot viewer
 - `tests/support/` — shared Playwright helpers (`field-helpers.ts`,
   `listing-helpers.ts`) for field types and listing/filter interactions that
   repeat across similar CMS panels. See `tests/support/README.md`.
+- These helpers locate elements by a shared class prefix (default `nirf`,
+  matching this app's current markup). Set `QA_APP_PREFIX` in `.env` to reuse
+  the same helpers against a different panel/app that follows the same
+  prefix-based class convention with a different prefix — no helper code
+  changes needed.
 
 
 
