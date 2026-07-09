@@ -7,7 +7,7 @@
     "test": "playwright test",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
-    "review": "node scripts/review-test-plan.js",
+    "review": "tsx scripts/review-test-plan.ts",
     "report:generate": "node scripts/generate-report.js",
     "report:open": "node scripts/generate-report.js --open",
     "install:browsers": "playwright install --with-deps chromium",
