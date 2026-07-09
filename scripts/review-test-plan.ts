@@ -47,9 +47,16 @@ function loadCases(): TestCase[] {
   }
 }
 
-function saveCases(cases: TestCase[]) {
-  validateTestCases(cases); // fail fast on a bad edit before it hits disk
+function saveCases(cases: TestCase[]): boolean {
+  try {
+    validateTestCases(cases);
+  } catch (e) {
+    console.error(`\nCannot save: ${(e as Error).message}`);
+    console.error('Fix the case before continuing -- this change was not persisted to disk.');
+    return false;
+  }
   fs.writeFileSync(CASES_PATH, JSON.stringify(cases, null, 2) + '\n', 'utf8');
+  return true;
 }
 
 function printCase(tc: TestCase) {
@@ -263,7 +270,10 @@ async function main() {
       if (statusMap[answer] === 'needs_changes') changesCount += 1;
       if (statusMap[answer] === 'rejected') rejectedCount += 1;
 
-      saveCases(cases);
+      const saved = saveCases(cases);
+      if (!saved) {
+        continue; // invalid state (e.g. zero steps) -- let them fix it before deciding again
+      }
       decided = true;
     }
   }
