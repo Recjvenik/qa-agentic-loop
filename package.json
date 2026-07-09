@@ -8,8 +8,8 @@
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
     "review": "tsx scripts/review-test-plan.ts",
-    "report:generate": "node scripts/generate-report.js",
-    "report:open": "node scripts/generate-report.js --open",
+    "report:generate": "tsx scripts/generate-report.ts",
+    "report:open": "tsx scripts/generate-report.ts --open",
     "install:browsers": "playwright install --with-deps chromium",
     "typecheck": "tsc --noEmit",
     "lint": "eslint tests"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * scripts/generate-report.js
+ * scripts/generate-report.ts
  *
  * Merges qa-artifacts/playwright-results.json (Playwright's JSON reporter
  * output) with qa-artifacts/test-cases.json (Stage 1 output) into a single
@@ -9,17 +9,21 @@
  * Matching strategy: each generated Playwright test title is expected to
  * contain the test-case id, e.g. "TC-004: shows inline error for empty
  * shipping address". We extract the leading TC-xxx token to join the two
- * files. Tests without a recognizable id are still reported, under
- * "Unmatched tests".
+ * files. If that id exists under more than one storyId, we disambiguate
+ * using the case's specFile against the Playwright-reported file path.
+ * Tests without a recognizable id are still reported, under "Unmatched
+ * tests".
  *
  * Usage:
- *   node scripts/generate-report.js            # writes qa-artifacts/report.html
- *   node scripts/generate-report.js --open      # also tries to open it
+ *   npx tsx scripts/generate-report.ts            # writes qa-artifacts/report.html
+ *   npx tsx scripts/generate-report.ts --open      # also tries to open it
  */
 
-const fs = require('fs');
-const path = require('path');
-const { execSync } = require('child_process');
+import fs from 'fs';
+import path from 'path';
+import { execSync } from 'child_process';
+import type { TestCase } from './types';
+import { validateTestCases } from './validate-test-cases';
 
 const ROOT = path.resolve(__dirname, '..');
 const RESULTS_PATH = path.join(ROOT, 'qa-artifacts', 'playwright-results.json');
@@ -28,20 +32,34 @@ const OUT_PATH = path.join(ROOT, 'qa-artifacts', 'report.html');
 
 const TC_ID_RE = /\b(TC-\d{3,})\b/;
 
-function loadJson(p, fallback) {
+interface FlatTest {
+  title: string;
+  file: string;
+  status: string;
+  retries: number;
+  durationMs: number;
+  error: string | null;
+  attachments: { name: string; path: string }[];
+}
+
+interface ReportRow extends TestCase {
+  testTitle: string | null;
+  playwright: FlatTest | null;
+}
+
+function loadJson<T>(p: string, fallback: T): T {
   if (!fs.existsSync(p)) return fallback;
   try {
     return JSON.parse(fs.readFileSync(p, 'utf8'));
   } catch (e) {
-    console.error(`Failed to parse ${p}: ${e.message}`);
+    console.error(`Failed to parse ${p}: ${(e as Error).message}`);
     return fallback;
   }
 }
 
-function flattenPlaywrightResults(results) {
-  // Playwright JSON reporter shape: { suites: [ { suites, specs: [ { title, tests: [ { results: [ { status, ... } ] } ] } ] } ] }
-  const flat = [];
-  function walkSuite(suite, filePath) {
+function flattenPlaywrightResults(results: any): FlatTest[] {
+  const flat: FlatTest[] = [];
+  function walkSuite(suite: any, filePath: string) {
     const file = suite.file || filePath;
     for (const spec of suite.specs || []) {
       for (const test of spec.tests || []) {
@@ -49,14 +67,11 @@ function flattenPlaywrightResults(results) {
         flat.push({
           title: spec.title,
           file,
-          status: lastResult.status || 'unknown', // passed | failed | timedOut | skipped
+          status: lastResult.status || 'unknown',
           retries: (test.results || []).length - 1,
           durationMs: lastResult.duration || 0,
           error: lastResult.error ? lastResult.error.message : null,
-          attachments: (lastResult.attachments || []).map((a) => ({
-            name: a.name,
-            path: a.path,
-          })),
+          attachments: (lastResult.attachments || []).map((a: any) => ({ name: a.name, path: a.path })),
         });
       }
     }
@@ -71,47 +86,72 @@ function flattenPlaywrightResults(results) {
 }
 
 function main() {
-  const results = loadJson(RESULTS_PATH, null);
-  const cases = loadJson(CASES_PATH, []);
+  const results = loadJson<any>(RESULTS_PATH, null);
+  const rawCases = loadJson<unknown[]>(CASES_PATH, []);
+
+  let cases: TestCase[];
+  try {
+    cases = validateTestCases(rawCases);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
 
   if (!results) {
-    console.error(
-      `No results found at ${RESULTS_PATH}. Run "npx playwright test" first.`
-    );
+    console.error(`No results found at ${RESULTS_PATH}. Run "npx playwright test" first.`);
     process.exit(1);
   }
 
   const flatTests = flattenPlaywrightResults(results);
-  const caseById = new Map(cases.map((c) => [c.id, c]));
 
-  const rows = [];
-  const unmatched = [];
+  const casesById = new Map<string, TestCase[]>();
+  for (const tc of cases) {
+    const arr = casesById.get(tc.id) || [];
+    arr.push(tc);
+    casesById.set(tc.id, arr);
+  }
+
+  function resolveCase(matchedId: string, testFile: string): TestCase | undefined {
+    const candidates = casesById.get(matchedId) || [];
+    if (candidates.length <= 1) return candidates[0];
+    const bySpec = candidates.find((c) => c.specFile && testFile.endsWith(c.specFile));
+    if (bySpec) return bySpec;
+    console.warn(
+      `WARNING: ambiguous id "${matchedId}" across stories [${candidates.map((c) => c.storyId).join(', ')}] and no specFile matched file "${testFile}" -- defaulting to first match.`
+    );
+    return candidates[0];
+  }
+
+  const rows: ReportRow[] = [];
+  const unmatched: FlatTest[] = [];
 
   for (const t of flatTests) {
     const match = t.title.match(TC_ID_RE);
-    if (match && caseById.has(match[1])) {
-      const tc = caseById.get(match[1]);
+    const tc = match ? resolveCase(match[1], t.file) : undefined;
+    if (tc) {
       rows.push({ ...tc, testTitle: t.title, playwright: t });
     } else {
       unmatched.push(t);
     }
   }
 
-  // Any test case that never got a matching Playwright result at all
-  // (e.g. Stage 2 hasn't generated it yet)
-  const executedIds = new Set(rows.map((r) => r.id));
+  const executedKeys = new Set(rows.map((r) => `${r.storyId}::${r.id}`));
   for (const tc of cases) {
-    if (!executedIds.has(tc.id)) {
+    if (!executedKeys.has(`${tc.storyId}::${tc.id}`)) {
       rows.push({ ...tc, testTitle: null, playwright: null });
     }
   }
 
-  const priorityOrder = { P0: 0, P1: 1, P2: 2 };
+  const priorityOrder: Record<string, number> = { P0: 0, P1: 1, P2: 2 };
   rows.sort((a, b) => (priorityOrder[a.priority] ?? 9) - (priorityOrder[b.priority] ?? 9));
 
   const unreviewed = rows.filter((r) => !r.reviewStatus || r.reviewStatus === 'pending_review');
 
-  const summary = { P0: { pass: 0, fail: 0, other: 0 }, P1: { pass: 0, fail: 0, other: 0 }, P2: { pass: 0, fail: 0, other: 0 } };
+  const summary: Record<string, { pass: number; fail: number; other: number }> = {
+    P0: { pass: 0, fail: 0, other: 0 },
+    P1: { pass: 0, fail: 0, other: 0 },
+    P2: { pass: 0, fail: 0, other: 0 },
+  };
   for (const r of rows) {
     const bucket = summary[r.priority] || (summary[r.priority] = { pass: 0, fail: 0, other: 0 });
     const status = r.playwright ? r.playwright.status : 'not_run';
@@ -126,20 +166,22 @@ function main() {
   const p1Failing = rows.filter(
     (r) => r.priority === 'P1' && r.playwright && (r.playwright.status === 'failed' || r.playwright.status === 'timedOut')
   );
-  // A passing result on a case nobody actually reviewed doesn't count as
-  // evidence of anything — it just means an unvetted assumption happened to
-  // run without throwing. Block the verdict on unreviewed P0/P1 cases too.
   const unreviewedGating = unreviewed.filter((r) => r.priority === 'P0' || r.priority === 'P1');
   const readyForQa = p0Failing.length === 0 && p1Failing.length === 0 && unreviewedGating.length === 0;
 
-  const html = renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating });
+  const rowsByStory = new Map<string, ReportRow[]>();
+  for (const r of rows) {
+    const arr = rowsByStory.get(r.storyId) || [];
+    arr.push(r);
+    rowsByStory.set(r.storyId, arr);
+  }
+
+  const html = renderHtml({ rowsByStory, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating });
   fs.writeFileSync(OUT_PATH, html, 'utf8');
   console.log(`Report written to ${path.relative(ROOT, OUT_PATH)}`);
   if (unreviewedGating.length > 0) {
     console.log(
-      `WARNING: ${unreviewedGating.length} P0/P1 case(s) have not been reviewed yet (run "npm run review"): ${unreviewedGating
-        .map((r) => r.id)
-        .join(', ')}`
+      `WARNING: ${unreviewedGating.length} P0/P1 case(s) have not been reviewed yet (run "npm run review"): ${unreviewedGating.map((r) => r.id).join(', ')}`
     );
   }
   console.log(readyForQa ? 'VERDICT: READY FOR QA' : 'VERDICT: NOT READY FOR QA');
@@ -153,12 +195,11 @@ function main() {
     }
   }
 
-  // Non-zero exit if not ready, so this can gate CI.
   process.exit(readyForQa ? 0 : 1);
 }
 
-function statusBadge(status) {
-  const map = {
+function statusBadge(status: string): string {
+  const map: Record<string, [string, string]> = {
     passed: ['PASS', '#1a7f37'],
     failed: ['FAIL', '#cf222e'],
     timedOut: ['TIMEOUT', '#cf222e'],
@@ -170,15 +211,15 @@ function statusBadge(status) {
   return `<span style="background:${color};color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;">${label}</span>`;
 }
 
-function priorityBadge(priority) {
-  const map = { P0: '#cf222e', P1: '#bf8700', P2: '#57606a' };
+function priorityBadge(priority: string): string {
+  const map: Record<string, string> = { P0: '#cf222e', P1: '#bf8700', P2: '#57606a' };
   const color = map[priority] || '#57606a';
   return `<span style="background:${color};color:#fff;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;">${priority}</span>`;
 }
 
-function reviewBadge(reviewStatus) {
+function reviewBadge(reviewStatus?: string): string {
   const status = reviewStatus || 'pending_review';
-  const map = {
+  const map: Record<string, [string, string]> = {
     approved: ['approved', '#1a7f37'],
     pending_review: ['pending review', '#9a6700'],
     needs_changes: ['needs changes', '#bf3989'],
@@ -188,22 +229,13 @@ function reviewBadge(reviewStatus) {
   return `<span style="color:${color};font-size:12px;font-weight:600;">${label}</span>`;
 }
 
-function esc(s) {
+function esc(s: unknown): string {
   if (s == null) return '';
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
-function renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating }) {
-  const generatedAt = new Date().toISOString();
-
-  const summaryTable = ['P0', 'P1', 'P2']
-    .map((p) => {
-      const s = summary[p] || { pass: 0, fail: 0, other: 0 };
-      return `<tr><td>${priorityBadge(p)}</td><td>${s.pass}</td><td>${s.fail}</td><td>${s.other}</td></tr>`;
-    })
-    .join('\n');
-
-  const caseRows = rows
+function renderCaseRows(rows: ReportRow[]): string {
+  return rows
     .map((r) => {
       const status = r.playwright ? r.playwright.status : 'not_run';
       const errorBlock = r.playwright && r.playwright.error
@@ -229,11 +261,47 @@ function renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing
       </tr>`;
     })
     .join('\n');
+}
+
+function renderHtml({
+  rowsByStory,
+  unmatched,
+  summary,
+  readyForQa,
+  p0Failing,
+  p1Failing,
+  unreviewedGating,
+}: {
+  rowsByStory: Map<string, ReportRow[]>;
+  unmatched: FlatTest[];
+  summary: Record<string, { pass: number; fail: number; other: number }>;
+  readyForQa: boolean;
+  p0Failing: ReportRow[];
+  p1Failing: ReportRow[];
+  unreviewedGating: ReportRow[];
+}): string {
+  const generatedAt = new Date().toISOString();
+
+  const summaryTable = ['P0', 'P1', 'P2']
+    .map((p) => {
+      const s = summary[p] || { pass: 0, fail: 0, other: 0 };
+      return `<tr><td>${priorityBadge(p)}</td><td>${s.pass}</td><td>${s.fail}</td><td>${s.other}</td></tr>`;
+    })
+    .join('\n');
+
+  const storySections = [...rowsByStory.entries()]
+    .map(
+      ([storyId, rows]) => `
+  <h3>${esc(storyId)}</h3>
+  <table>
+    <thead><tr><th>ID</th><th>Priority</th><th>Description</th><th>Review</th><th>Status</th><th>Details</th></tr></thead>
+    <tbody>${renderCaseRows(rows) || '<tr><td colspan="6">No test cases found.</td></tr>'}</tbody>
+  </table>`
+    )
+    .join('\n');
 
   const unmatchedRows = unmatched
-    .map(
-      (t) => `<tr><td>${esc(t.title)}</td><td>${statusBadge(t.status)}</td><td>${esc(t.file)}</td></tr>`
-    )
+    .map((t) => `<tr><td>${esc(t.title)}</td><td>${statusBadge(t.status)}</td><td>${esc(t.file)}</td></tr>`)
     .join('\n');
 
   const verdictBanner = readyForQa
@@ -242,7 +310,7 @@ function renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing
         ❌ NOT READY FOR QA
         ${p0Failing.length ? `<div style="margin-top:8px;font-weight:400;">P0 failing: ${p0Failing.map((r) => esc(r.id)).join(', ')}</div>` : ''}
         ${p1Failing.length ? `<div style="margin-top:4px;font-weight:400;">P1 failing: ${p1Failing.map((r) => esc(r.id)).join(', ')}</div>` : ''}
-        ${unreviewedGating && unreviewedGating.length ? `<div style="margin-top:4px;font-weight:400;">P0/P1 not yet reviewed (run "npm run review"): ${unreviewedGating.map((r) => esc(r.id)).join(', ')}</div>` : ''}
+        ${unreviewedGating.length ? `<div style="margin-top:4px;font-weight:400;">P0/P1 not yet reviewed (run "npm run review"): ${unreviewedGating.map((r) => esc(r.id)).join(', ')}</div>` : ''}
       </div>`;
 
   return `<!doctype html>
@@ -257,6 +325,7 @@ function renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing
   th { background: #f6f8fa; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #57606a; }
   h1 { font-size: 22px; }
   h2 { font-size: 16px; margin-top: 32px; border-bottom: 1px solid #d0d7de; padding-bottom: 6px; }
+  h3 { font-size: 14px; margin-top: 24px; color: #57606a; }
   .meta { color: #57606a; font-size: 13px; margin-bottom: 24px; }
 </style>
 </head>
@@ -272,11 +341,8 @@ function renderHtml({ rows, unmatched, summary, readyForQa, p0Failing, p1Failing
     <tbody>${summaryTable}</tbody>
   </table>
 
-  <h2>Test cases</h2>
-  <table>
-    <thead><tr><th>ID</th><th>Priority</th><th>Description</th><th>Review</th><th>Status</th><th>Details</th></tr></thead>
-    <tbody>${caseRows || '<tr><td colspan="6">No test cases found.</td></tr>'}</tbody>
-  </table>
+  <h2>Test cases by story</h2>
+  ${storySections}
 
   ${unmatched.length ? `
   <h2>Unmatched Playwright tests (no TC-xxx id found in title)</h2>
