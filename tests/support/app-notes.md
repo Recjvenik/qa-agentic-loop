@@ -86,3 +86,6 @@ own comments).
   implemented** anywhere in code (checked both `nirfData.js` and the
   component's local state) — see TC-006 for the regression test written
   against the AC, expected to fail/skip until this is built.
+- TC-002 (delete flow) has no automated seed/cleanup yet -- it runs against
+  a configurable sandbox college id and skips if fewer than 2 rows remain.
+  See `TEST_DATA_STRATEGY.md` for why and what unblocks full automation.

@@ -11,12 +11,24 @@ import {
   waitForListLoaded,
 } from '../support/listing-helpers';
 
+// This test permanently deletes a real record, so it targets a configurable
+// sandbox college id rather than whatever college_id other specs happen to
+// use -- see TEST_DATA_STRATEGY.md for what "sandbox" means here and why.
+const SANDBOX_COLLEGE_ID = process.env.QA_NIRF_SANDBOX_COLLEGE_ID || '2';
+
 test('TC-002: delete confirmation modal cancel/confirm flow removes the record', async ({ page }) => {
-  await page.goto('/cms/nirf-data/other-details?college_id=2');
+  await page.goto(`/cms/nirf-data/other-details?college_id=${SANDBOX_COLLEGE_ID}`);
   await waitForListLoaded(page);
 
   const count = await tableRows(page).count();
-  test.skip(count === 0, 'no records available for college_id=2 to exercise delete against');
+  // Require 2+, not 1+: this test deletes one row every time it runs, so a
+  // 1-row minimum would let it drain the sandbox to 0 and then permanently
+  // skip on every future run instead of ever failing loudly. See
+  // TEST_DATA_STRATEGY.md for the reseeding story.
+  test.skip(
+    count < 2,
+    `need at least 2 existing records at college_id=${SANDBOX_COLLEGE_ID} to safely exercise delete -- see TEST_DATA_STRATEGY.md`
+  );
 
   const { id: targetId } = await rowCells(page, 0);
 
