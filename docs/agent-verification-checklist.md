@@ -8,8 +8,7 @@ needs a manual check.
 
 ## Codex
 
-**Status:** see result below (filled in by a live headless run against this
-repo, in an isolated worktree — not a manual-check item).
+**Status:** Not live-verified this pass (skipped by explicit instruction) — see result below.
 
 **Not live-verified in this pass** — skipped by explicit instruction (2026-07-10).
 Codex is installed in the environment this repo was built in, but the live
@@ -42,8 +41,7 @@ missing `timeout` binary, before it got that far).
 
 ## Pi
 
-**Status:** see result below (filled in by a live headless run against this
-repo, in an isolated worktree — not a manual-check item).
+**Status:** Attempted, but errored before Stage 1 ran (local credentials gap) — see result below.
 
 **Result: inconclusive — the live run never reached Stage 1, let alone
 Stage 1.5.** Command run (2026-07-10), in an isolated worktree

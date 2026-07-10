@@ -6,3 +6,4 @@ qa-artifacts/playwright-results.json
 qa-artifacts/report.html
 playwright-report/
 test-results/
+.worktrees/
