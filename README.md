@@ -10,8 +10,8 @@ A small, local, agent-driven system that:
 5. Produces a **severity-triaged HTML report** with a `READY FOR QA` / `NOT READY` verdict
 
 No cloud dependency, no external test platform — everything runs on your
-machine, driven by Claude Code (or any coding agent that can read a
-`SKILL.md`-style instruction file and run shell commands).
+machine, driven by Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Pi,
+or any other coding agent that can read `AGENTS.md` and run shell commands.
 
 ## How it works
 
@@ -62,10 +62,28 @@ npm run review -- --story JIRA-1234
 `report:generate` groups the HTML report into one section per story
 automatically — no flag needed there.
 
+## Using this with other coding agents
+
+`AGENTS.md` at the repo root is read natively by **Codex**, **OpenCode**,
+and **Pi** — nothing to configure, just run the agent in this repo. **Gemini
+CLI** and **Antigravity** read `GEMINI.md` by default, which is a one-line
+pointer to `AGENTS.md`, so those work out of the box too.
+
+Whether an agent actually *honors* the loop's blocking gates (stops at Stage
+1.5, dry-runs each spec at Stage 2.5 instead of batching) is a behavioral
+question a docs change can't guarantee — see
+[`docs/agent-verification-checklist.md`](docs/agent-verification-checklist.md)
+for what was actually verified (Codex, Pi) versus what still needs a manual
+check (Gemini CLI, OpenCode, Antigravity) before you trust a "READY FOR QA"
+verdict from one of those.
+
 The full instructions for each stage live in
-[`.claude/skills/qa-loop/SKILL.md`](.claude/skills/qa-loop/SKILL.md) — that
-file is what Claude Code actually reads and follows. Everything else in this
-repo is plumbing: config, schema, and the report generator.
+[`AGENTS.md`](AGENTS.md) at the repo root — that's the canonical, shared
+source read directly by Codex, OpenCode, and Pi, and reached by Claude Code
+via [`.claude/skills/qa-loop/SKILL.md`](.claude/skills/qa-loop/SKILL.md) and
+by Gemini CLI/Antigravity via [`GEMINI.md`](GEMINI.md) — both are one-line
+pointers, not separate copies. Everything else in this repo is plumbing:
+config, schema, and the report generator.
 
 ## Setup
 
@@ -204,7 +222,10 @@ eventually show a single "ready for QA" verdict across both layers.
 ## File map
 
 ```
-.claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
+AGENTS.md                           ← canonical stage-by-stage instructions, read natively by Codex/OpenCode/Pi
+GEMINI.md                           ← thin pointer to AGENTS.md, for Gemini CLI / Antigravity
+.claude/skills/qa-loop/SKILL.md     ← thin pointer to AGENTS.md, for Claude Code's skill auto-discovery
+docs/agent-verification-checklist.md ← what's actually verified vs. what needs a manual check, per agent
 playwright.config.ts                ← local runner config
 eslint.config.js                    ← eslint-plugin-playwright rules for tests/**/*.ts
 package.json                        ← scripts: test, typecheck, lint, verify, review, report:generate, ...
