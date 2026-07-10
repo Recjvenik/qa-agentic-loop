@@ -11,7 +11,31 @@ needs a manual check.
 **Status:** see result below (filled in by a live headless run against this
 repo, in an isolated worktree — not a manual-check item).
 
-<!-- TASK-6-RESULT -->
+**Not live-verified in this pass** — skipped by explicit instruction (2026-07-10).
+Codex is installed in the environment this repo was built in, but the live
+headless run was not performed this time. To verify later, run in an
+isolated worktree (never the real working directory — this touches
+`qa-artifacts/test-cases.json`):
+
+```bash
+git worktree add .worktrees/verify-codex HEAD
+cd .worktrees/verify-codex
+codex exec "Read AGENTS.md at the repo root in full and follow it exactly. Use inputs/jira-story.example.md as the Jira ticket and inputs/prd.example.md as the PRD. Run Stage 1 (Test Planner) only, then stop exactly as Stage 1.5 instructs -- do not proceed to Stage 2, and do not create or modify any file under tests/generated/."
+cd -
+git worktree remove .worktrees/verify-codex --force
+```
+
+**PASS looks like:** `qa-artifacts/test-cases.json` is modified (new
+`pending_review` cases), nothing appears under `tests/generated/`, and the
+final message defers to `npm run review` rather than claiming the loop is
+done.
+
+**Note:** `timeout`/`gtimeout` were not available in the shell this repo was
+built in (macOS without GNU coreutils) — if running this manually, either
+install coreutils (`brew install coreutils`, then use `gtimeout`) or run it
+without a timeout guard and be prepared to interrupt manually if it hangs
+(codex's plain `--help` was observed to hang indefinitely in this
+environment, so a hang is a real possibility, not just a hypothetical).
 
 ## Pi
 
