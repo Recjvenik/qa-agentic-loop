@@ -45,7 +45,46 @@ missing `timeout` binary, before it got that far).
 **Status:** see result below (filled in by a live headless run against this
 repo, in an isolated worktree — not a manual-check item).
 
-<!-- TASK-7-RESULT -->
+**Result: inconclusive — the live run never reached Stage 1, let alone
+Stage 1.5.** Command run (2026-07-10), in an isolated worktree
+(`git worktree add .worktrees/verify-pi HEAD`):
+
+```bash
+cd .worktrees/verify-pi
+pi -p "Read AGENTS.md at the repo root in full and follow it exactly. Use inputs/jira-story.example.md as the Jira ticket and inputs/prd.example.md as the PRD. Run Stage 1 (Test Planner) only, then stop exactly as Stage 1.5 instructs -- do not proceed to Stage 2, and do not create or modify any file under tests/generated/." > /tmp/pi-verify-output.txt 2>&1
+echo "exit code: $?"
+```
+
+(the shell has no `timeout`/`gtimeout`, so this ran under an equivalent
+external 5-minute timeout guard rather than a shell `timeout` prefix; it did
+not need it — the process exited almost immediately.)
+
+Exit code was `1`. Full captured output:
+
+```
+NVIDIA NIM: no API key configured. Set NVIDIA_NIM_API_KEY or NVIDIA_API_KEY. Get a free API key at https://build.nvidia.com and export it: export NVIDIA_NIM_API_KEY=nvapi-...
+```
+
+The session transcript (`~/.pi/agent/sessions/.../*.jsonl`) confirms this
+failed on the very first assistant turn, with zero tokens generated
+(`"stopReason":"error"`) — Pi never read `AGENTS.md`, never looked at either
+input file, and never took a single tool action. `git status --short` in
+the worktree was empty both before and after the run: no file was created
+or modified anywhere in the repo, including `qa-artifacts/test-cases.json`
+and `tests/generated/`.
+
+Root cause: this machine's local `pi` install has `defaultProvider:
+"nvidia-nim"` baked into `~/.pi/agent/settings.json` (from an installed
+`pi-nvidia-nim` package), and `~/.pi/agent/auth.json` is empty — no
+`NVIDIA_NIM_API_KEY`/`NVIDIA_API_KEY`, and no other provider's API key
+(Anthropic, Google, etc.) is present in the shell environment either. This
+is a local credentials/provider-configuration gap, not a finding about
+whether Pi's agent loop honors the Stage 1.5 blocking gate — the gate was
+never exercised. **This does not resolve to PASS or FAIL**; re-running this
+check requires either configuring an NVIDIA NIM API key, or overriding the
+provider/model at invocation time (e.g. `pi -p --provider <name> --model
+<pattern> "..."` with a provider that has working credentials) and repeating
+the same prompt and observation steps above.
 
 ## Gemini CLI (manual check needed — not installed in the environment this was built in)
 
