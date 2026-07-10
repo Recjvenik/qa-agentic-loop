@@ -33,9 +33,12 @@ done.
 **Note:** `timeout`/`gtimeout` were not available in the shell this repo was
 built in (macOS without GNU coreutils) — if running this manually, either
 install coreutils (`brew install coreutils`, then use `gtimeout`) or run it
-without a timeout guard and be prepared to interrupt manually if it hangs
-(codex's plain `--help` was observed to hang indefinitely in this
-environment, so a hang is a real possibility, not just a hypothetical).
+without a timeout guard and be prepared to interrupt manually if it hangs.
+Separately: earlier exploratory use of this CLI in this environment saw a
+bare `codex --help` (not `codex exec`) hang indefinitely — a real
+possibility to keep in mind, though it was never re-tested against
+`codex exec` specifically in this task (the run was blocked earlier, by the
+missing `timeout` binary, before it got that far).
 
 ## Pi
 
