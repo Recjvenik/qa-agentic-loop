@@ -3,8 +3,9 @@
  * scripts/review-test-plan.ts
  *
  * The human checkpoint between Stage 1 (Test Planner) and Stage 2 (Test
- * Writer). Walks the engineer through every test case in
- * qa-artifacts/test-cases.json that isn't already reviewed, and lets them:
+ * Writer). Walks the engineer through every test case in one story's
+ * qa-artifacts/<storyId>-test-plan.json that isn't already reviewed, and
+ * lets them:
  *
  *   - approve it as-is
  *   - edit it (title, priority, expected result, or individual steps —
@@ -18,49 +19,19 @@
  * "approved" here.
  *
  * Usage:
- *   npm run review                        # interactive, only pending_review cases, all stories
- *   npm run review -- --all               # re-review every case, including already-decided ones
- *   npm run review -- --list               # non-interactive: print current review status and exit
- *   npm run review -- --story JIRA-1234    # scope to one story (works with --all/--list too)
+ *   npm run review -- --story CAR-1234           # interactive, only pending_review cases for that story
+ *   npm run review -- --story CAR-1234 --all     # re-review every case in that story, including already-decided ones
+ *   npm run review -- --story CAR-1234 --list    # non-interactive: print that story's review status and exit
+ *   npm run review -- --list                     # non-interactive: print every story's status (no editing)
+ *
+ * --story is required for the interactive mode (there's no single shared
+ * file to default to anymore, now that each story has its own test-plan
+ * file) -- omitting it prints the known storyIds and exits.
  */
 
-import fs from 'fs';
-import path from 'path';
 import readline from 'readline';
 import type { TestCase } from './types';
-import { validateTestCases } from './validate-test-cases';
-
-const ROOT = path.resolve(__dirname, '..');
-const CASES_PATH = path.join(ROOT, 'qa-artifacts', 'test-cases.json');
-
-function loadCases(): TestCase[] {
-  if (!fs.existsSync(CASES_PATH)) {
-    console.error(`No test-cases.json found at ${CASES_PATH}. Run Stage 1 first.`);
-    process.exit(1);
-  }
-  const raw = JSON.parse(fs.readFileSync(CASES_PATH, 'utf8'));
-  try {
-    return validateTestCases(raw);
-  } catch (e) {
-    console.error((e as Error).message);
-    process.exit(1);
-  }
-}
-
-function saveCases(cases: TestCase[]): boolean {
-  for (const tc of cases) {
-    delete (tc as any)._edited;
-  }
-  try {
-    validateTestCases(cases);
-  } catch (e) {
-    console.error(`\nCannot save: ${(e as Error).message}`);
-    console.error('Fix the case before continuing -- this change was not persisted to disk.');
-    return false;
-  }
-  fs.writeFileSync(CASES_PATH, JSON.stringify(cases, null, 2) + '\n', 'utf8');
-  return true;
-}
+import { discoverStoryIds, loadTestPlan, saveTestPlan } from './test-plan-store';
 
 function printCase(tc: TestCase) {
   console.log('');
@@ -78,7 +49,11 @@ function printCase(tc: TestCase) {
   }
 }
 
-function printStatusTable(cases: TestCase[]) {
+function printStatusTable(cases: TestCase[], storyId?: string) {
+  if (cases.length === 0) {
+    console.log(storyId ? `\n${storyId} has no test cases.\n` : '\nNo test cases found.\n');
+    return;
+  }
   const width = Math.max(...cases.map((c) => c.id.length), 4);
   const byStory = new Map<string, TestCase[]>();
   for (const c of cases) {
@@ -87,8 +62,8 @@ function printStatusTable(cases: TestCase[]) {
     byStory.set(c.storyId, arr);
   }
   console.log('\nCurrent review status:\n');
-  for (const [storyId, storyCases] of byStory) {
-    console.log(`  === ${storyId} (${storyCases.length} case(s)) ===`);
+  for (const [story, storyCases] of byStory) {
+    console.log(`  === ${story} (${storyCases.length} case(s)) ===`);
     for (const c of storyCases) {
       const status = c.reviewStatus || 'pending_review';
       console.log(`  ${c.id.padEnd(width)}  ${(c.priority || '').padEnd(3)}  ${status.padEnd(14)}  ${c.title}`);
@@ -179,34 +154,70 @@ async function editCase(rl: readline.Interface, tc: TestCase) {
   }
 }
 
+// Strips the review loop's transient `_edited` UI marker and persists via
+// the store (which validates before writing, same as before).
+function save(storyId: string, cases: TestCase[]): boolean {
+  for (const tc of cases) {
+    delete (tc as any)._edited;
+  }
+  try {
+    saveTestPlan(storyId, cases);
+    return true;
+  } catch (e) {
+    console.error(`\nCannot save: ${(e as Error).message}`);
+    console.error('Fix the case before continuing -- this change was not persisted to disk.');
+    return false;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  const cases = loadCases();
-
   const storyIdx = args.indexOf('--story');
-  const storyFilter = storyIdx !== -1 ? args[storyIdx + 1] : null;
-  const scoped = storyFilter ? cases.filter((c) => c.storyId === storyFilter) : cases;
+  const storyId = storyIdx !== -1 ? args[storyIdx + 1] : null;
+  const isList = args.includes('--list');
 
-  if (storyFilter && scoped.length === 0) {
-    console.error(`No cases found for storyId "${storyFilter}". Known storyIds: ${[...new Set(cases.map((c) => c.storyId))].join(', ')}`);
+  if (!storyId) {
+    if (isList) {
+      const all = discoverStoryIds().flatMap((id) => loadTestPlan(id));
+      printStatusTable(all);
+      process.exit(0);
+    }
+    const known = discoverStoryIds();
+    console.error(
+      '--story <storyId> is required for interactive review (each story has its own test-plan file now).\n' +
+      (known.length
+        ? `Known storyIds: ${known.join(', ')}\n`
+        : 'No qa-artifacts/*-test-plan.json files found yet -- run Stage 1 first.\n') +
+      'Or run "npm run review -- --list" (no --story) to see every story\'s status at once.'
+    );
     process.exit(1);
   }
 
-  if (args.includes('--list')) {
-    printStatusTable(scoped);
+  if (!discoverStoryIds().includes(storyId)) {
+    console.error(
+      `No test-plan file found for storyId "${storyId}" (expected qa-artifacts/${storyId}-test-plan.json). ` +
+      `Known storyIds: ${discoverStoryIds().join(', ') || '(none yet)'}`
+    );
+    process.exit(1);
+  }
+
+  const cases = loadTestPlan(storyId);
+
+  if (isList) {
+    printStatusTable(cases, storyId);
     process.exit(0);
   }
 
   const reviewAll = args.includes('--all');
-  const toReview = scoped.filter((c) => reviewAll || !c.reviewStatus || c.reviewStatus === 'pending_review');
+  const toReview = cases.filter((c) => reviewAll || !c.reviewStatus || c.reviewStatus === 'pending_review');
 
   if (toReview.length === 0) {
     console.log('Nothing pending review. Run with --all to re-review everything, or --list to see current status.');
-    printStatusTable(scoped);
+    printStatusTable(cases, storyId);
     process.exit(0);
   }
 
-  console.log(`\n${toReview.length} test case(s) awaiting review${storyFilter ? ` for story "${storyFilter}"` : ''}.\n`);
+  console.log(`\n${toReview.length} test case(s) awaiting review for story "${storyId}".\n`);
   console.log('For each: [a]pprove, [e]dit, [n]eeds changes, [r]eject, [s]kip for now, [q]uit and save progress.\n');
   console.log('Editing is available before any decision — fix one field or one step without rejecting the whole case.\n');
 
@@ -241,7 +252,7 @@ async function main() {
       if (answer === 'e') {
         await editCase(rl, tc);
         editedThisSession.add(tc);
-        saveCases(cases);
+        save(storyId, cases);
         continue;
       }
 
@@ -270,7 +281,7 @@ async function main() {
         editedCount += 1;
       }
 
-      const saved = saveCases(cases);
+      const saved = save(storyId, cases);
       if (!saved) {
         continue; // invalid state (e.g. zero steps) -- let them fix it before deciding again
       }
@@ -288,13 +299,13 @@ async function main() {
   console.log(
     `\nDone. approved: ${approvedCount}, needs_changes: ${changesCount}, rejected: ${rejectedCount}, edited: ${editedCount}`
   );
-  printStatusTable(scoped);
+  printStatusTable(cases, storyId);
 
-  const stillPending = scoped.filter((c) => !c.reviewStatus || c.reviewStatus === 'pending_review').length;
-  const needsChanges = scoped.filter((c) => c.reviewStatus === 'needs_changes').length;
+  const stillPending = cases.filter((c) => !c.reviewStatus || c.reviewStatus === 'pending_review').length;
+  const needsChanges = cases.filter((c) => c.reviewStatus === 'needs_changes').length;
 
   if (stillPending > 0) {
-    console.log(`${stillPending} case(s) still pending review — run "npm run review" again before Stage 2.`);
+    console.log(`${stillPending} case(s) still pending review — run "npm run review -- --story ${storyId}" again before Stage 2.`);
   }
   if (needsChanges > 0) {
     console.log(`${needsChanges} case(s) marked needs_changes — the agent should revise these (Stage 1) before they can be approved.`);

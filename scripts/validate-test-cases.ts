@@ -16,7 +16,7 @@ export function validateTestCases(cases: unknown): TestCase[] {
     const messages = (validateFn.errors || [])
       .map((e) => `  ${e.instancePath || '/'} ${e.message}`)
       .join('\n');
-    throw new Error(`test-cases.json failed schema validation:\n${messages}`);
+    throw new Error(`Test plan failed schema validation:\n${messages}`);
   }
 
   const typed = cases as TestCase[];

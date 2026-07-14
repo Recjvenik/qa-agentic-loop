@@ -2,9 +2,19 @@
 /**
  * scripts/generate-report.ts
  *
- * Merges qa-artifacts/playwright-results.json (Playwright's JSON reporter
- * output) with qa-artifacts/test-cases.json (Stage 1 output) into a single
- * severity-triaged HTML report at qa-artifacts/report.html.
+ * Merges qa-artifacts/playwright-results.json (Playwright's own JSON
+ * reporter output -- verbose, ANSI-coded, deeply nested, meant for tooling
+ * rather than a person) with every story's qa-artifacts/<storyId>-test-plan.json
+ * (Stage 1 output) and produces two human-facing artifacts instead:
+ *
+ *   - qa-artifacts/summary.json -- a flat, clean, story-grouped summary
+ *     (one small object per test case: id, title, priority, review status,
+ *     result, duration, and -- only on failure -- a short ANSI-free error
+ *     plus screenshot/trace paths). This is the file to read or to feed to
+ *     another tool; nobody should need to read playwright-results.json
+ *     directly.
+ *   - qa-artifacts/report.html -- the same data as a browsable page with a
+ *     READY FOR QA / NOT READY verdict banner.
  *
  * Matching strategy: each generated Playwright test title is expected to
  * contain the test-case id, e.g. "TC-004: shows inline error for empty
@@ -15,8 +25,8 @@
  * tests".
  *
  * Usage:
- *   npx tsx scripts/generate-report.ts            # writes qa-artifacts/report.html
- *   npx tsx scripts/generate-report.ts --open      # also tries to open it
+ *   npx tsx scripts/generate-report.ts            # writes summary.json + report.html
+ *   npx tsx scripts/generate-report.ts --open      # also tries to open report.html
  */
 
 import fs from 'fs';
@@ -24,13 +34,21 @@ import path from 'path';
 import { execSync } from 'child_process';
 import type { TestCase } from './types';
 import { validateTestCases } from './validate-test-cases';
+import { loadAllTestPlans } from './test-plan-store';
 
 const ROOT = path.resolve(__dirname, '..');
 const RESULTS_PATH = path.join(ROOT, 'qa-artifacts', 'playwright-results.json');
-const CASES_PATH = path.join(ROOT, 'qa-artifacts', 'test-cases.json');
 const OUT_PATH = path.join(ROOT, 'qa-artifacts', 'report.html');
+const SUMMARY_PATH = path.join(ROOT, 'qa-artifacts', 'summary.json');
 
 const TC_ID_RE = /\b(TC-\d{3,})\b/;
+
+// Playwright's JSON reporter embeds ANSI color codes (\x1b[2m etc.) in every
+// error message, meant for a terminal -- stripped here so both summary.json
+// and the HTML report's error text are plain, readable strings.
+function stripAnsi(s: string): string {
+  return s.replace(/\x1b\[[0-9;]*m/g, '');
+}
 
 interface FlatTest {
   title: string;
@@ -63,14 +81,18 @@ function flattenPlaywrightResults(results: any): FlatTest[] {
     const file = suite.file || filePath;
     for (const spec of suite.specs || []) {
       for (const test of spec.tests || []) {
-        const lastResult = (test.results || [])[test.results.length - 1] || {};
+        const attemptCount = (test.results || []).length;
+        const lastResult = (test.results || [])[attemptCount - 1] || {};
+        // A test with zero attempts never got to run at all (e.g. the suite
+        // was interrupted before reaching it) -- report it the same as
+        // "skipped" rather than a confusing "unknown" status with -1 retries.
         flat.push({
           title: spec.title,
           file,
-          status: lastResult.status || 'unknown',
-          retries: (test.results || []).length - 1,
+          status: attemptCount === 0 ? 'skipped' : lastResult.status || 'unknown',
+          retries: Math.max(attemptCount - 1, 0),
           durationMs: lastResult.duration || 0,
-          error: lastResult.error ? lastResult.error.message : null,
+          error: lastResult.error ? stripAnsi(lastResult.error.message).trim() : null,
           attachments: (lastResult.attachments || []).map((a: any) => ({ name: a.name, path: a.path })),
         });
       }
@@ -87,13 +109,22 @@ function flattenPlaywrightResults(results: any): FlatTest[] {
 
 function main() {
   const results = loadJson<any>(RESULTS_PATH, null);
-  const rawCases = loadJson<unknown[]>(CASES_PATH, []);
 
   let cases: TestCase[];
   try {
-    cases = validateTestCases(rawCases);
+    // Re-validating the merged array (each file was already validated on
+    // its own load) catches a specFile reused across two different
+    // stories' files -- something per-file validation alone can't see.
+    cases = validateTestCases(loadAllTestPlans());
   } catch (e) {
     console.error((e as Error).message);
+    process.exit(1);
+  }
+
+  if (cases.length === 0) {
+    console.error(
+      'No qa-artifacts/*-test-plan.json files found. Run Stage 1 (Test Planner) for at least one story first.'
+    );
     process.exit(1);
   }
 
@@ -114,7 +145,11 @@ function main() {
   function resolveCase(matchedId: string, testFile: string): TestCase | undefined {
     const candidates = casesById.get(matchedId) || [];
     if (candidates.length <= 1) return candidates[0];
-    const bySpec = candidates.find((c) => c.specFile && testFile.endsWith(c.specFile));
+    // Playwright's reported `file` is relative to testDir (e.g.
+    // "generated/TC-001-x.spec.ts"), while a case's stored `specFile` is
+    // relative to the repo root (e.g. "tests/generated/TC-001-x.spec.ts")
+    // -- the longer one ends with the shorter one, not the other way round.
+    const bySpec = candidates.find((c) => c.specFile && c.specFile.endsWith(testFile));
     if (bySpec) return bySpec;
     console.warn(
       `WARNING: ambiguous id "${matchedId}" across stories [${candidates.map((c) => c.storyId).join(', ')}] and no specFile matched file "${testFile}" -- defaulting to first match.`
@@ -176,6 +211,13 @@ function main() {
     rowsByStory.set(r.storyId, arr);
   }
 
+  const summaryJson = buildSummary({
+    rowsByStory, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating,
+    ranForSeconds: typeof results.stats?.duration === 'number' ? Math.round(results.stats.duration / 100) / 10 : undefined,
+  });
+  fs.writeFileSync(SUMMARY_PATH, JSON.stringify(summaryJson, null, 2) + '\n', 'utf8');
+  console.log(`Summary written to ${path.relative(ROOT, SUMMARY_PATH)}`);
+
   const html = renderHtml({ rowsByStory, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating });
   fs.writeFileSync(OUT_PATH, html, 'utf8');
   console.log(`Report written to ${path.relative(ROOT, OUT_PATH)}`);
@@ -196,6 +238,79 @@ function main() {
   }
 
   process.exit(readyForQa ? 0 : 1);
+}
+
+interface SummaryCase {
+  id: string;
+  title: string;
+  priority: string;
+  reviewStatus: string;
+  result: string;
+  durationSeconds?: number;
+  retries?: number;
+  error?: string;
+  screenshot?: string;
+  trace?: string;
+}
+
+function toSummaryCase(r: ReportRow): SummaryCase {
+  const pw = r.playwright;
+  const out: SummaryCase = {
+    id: r.id,
+    title: r.title,
+    priority: r.priority,
+    reviewStatus: r.reviewStatus || 'pending_review',
+    result: pw ? pw.status : 'not_run',
+  };
+  if (pw) {
+    out.durationSeconds = Math.round(pw.durationMs / 100) / 10;
+    if (pw.retries) out.retries = pw.retries;
+    if (pw.error) out.error = pw.error;
+    const screenshot = pw.attachments.find((a) => a.name === 'screenshot');
+    const trace = pw.attachments.find((a) => a.name === 'trace');
+    if (screenshot) out.screenshot = path.relative(ROOT, screenshot.path);
+    if (trace) out.trace = path.relative(ROOT, trace.path);
+  }
+  return out;
+}
+
+// The clean, flat, human-readable counterpart to playwright-results.json --
+// no nested suites, no ANSI codes, no per-retry duplication (just a final
+// result + a retry count), no internal Playwright config/worker metadata.
+function buildSummary({
+  rowsByStory,
+  unmatched,
+  summary,
+  readyForQa,
+  p0Failing,
+  p1Failing,
+  unreviewedGating,
+  ranForSeconds,
+}: {
+  rowsByStory: Map<string, ReportRow[]>;
+  unmatched: FlatTest[];
+  summary: Record<string, { pass: number; fail: number; other: number }>;
+  readyForQa: boolean;
+  p0Failing: ReportRow[];
+  p1Failing: ReportRow[];
+  unreviewedGating: ReportRow[];
+  ranForSeconds?: number;
+}) {
+  const stories: Record<string, SummaryCase[]> = {};
+  for (const [storyId, rows] of rowsByStory) {
+    stories[storyId] = rows.map(toSummaryCase);
+  }
+  return {
+    generatedAt: new Date().toISOString(),
+    ranForSeconds,
+    verdict: readyForQa ? 'READY FOR QA' : 'NOT READY FOR QA',
+    summaryByPriority: summary,
+    failingP0: p0Failing.map((r) => r.id),
+    failingP1: p1Failing.map((r) => r.id),
+    unreviewedP0P1: unreviewedGating.map((r) => r.id),
+    stories,
+    unmatchedTests: unmatched.map((t) => ({ title: t.title, status: t.status, file: t.file })),
+  };
 }
 
 function statusBadge(status: string): string {

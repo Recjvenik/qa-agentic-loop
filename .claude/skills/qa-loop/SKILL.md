@@ -32,9 +32,14 @@ Stage 3 onward.
 Ask the user for (or find in the repo) whichever of these exist — proceed with
 what's available, don't block on missing ones:
 
-1. **Jira story / ticket** — paste of the ticket text, or a file under
-   `inputs/`, or (if a Jira MCP connector is available) the ticket key to
-   fetch live. Extract: acceptance criteria, priority, linked PRD.
+1. **Jira story / ticket** — paste of the ticket text, a file under
+   `inputs/`, or just a ticket key (e.g. `CAR-17366`). For a bare key with no
+   matching file yet under `inputs/`: if a Jira MCP connector is available,
+   prefer pulling it live through that; otherwise run
+   `npm run fetch:jira -- <KEY>` (requires `JIRA_BASE_URL`/`JIRA_EMAIL`/
+   `JIRA_API_TOKEN` in `.env` — see `scripts/fetch-jira-story.ts`), which
+   writes `inputs/<KEY>.md` and needs no further setup on repeat runs for a
+   different key. Extract: acceptance criteria, priority, linked PRD.
 2. **PRD** — a doc/markdown file under `inputs/` or wherever the user points
    you. Extract: intended behavior, explicit edge cases, non-goals.
 3. **Source code** — the actual React components/pages/routes/API calls the
@@ -112,16 +117,18 @@ interaction per test.
    whichever entity the ticket is actually about, and thin smoke tests
    (create → appears in listing → edit → delete) to the others, unless told
    otherwise.
-6. Write `qa-artifacts/test-cases.json` conforming to
+6. Write `qa-artifacts/<storyId>-test-plan.json` — one file per story, not a
+   shared file across stories — conforming to
    `qa-artifacts/test-cases.schema.json`. Each test case must have:
    - a clear `title` and `steps` a human could follow without the code open
    - a `storyId` identifying which ticket/story this case belongs to — the
      Jira key if one exists (e.g. `JIRA-1234`), otherwise a short descriptive
-     slug (e.g. `NIRF-OTHER-DETAILS`) if none was provided. `test-cases.json`
-     can hold cases from multiple stories at once; ids (`TC-xxx`) only need
-     to be unique *within* a `storyId`, not globally. Reuse an existing
-     `storyId` exactly (don't introduce a second spelling of the same story)
-     when adding cases for a story that already has some.
+     slug (e.g. `NIRF-OTHER-DETAILS`) if none was provided. Every case in a
+     given `<storyId>-test-plan.json` file must carry that same `storyId` —
+     ids (`TC-xxx`) only need to be unique *within* that file, not globally
+     across other stories' files. Reuse an existing `storyId` exactly (don't
+     introduce a second spelling of the same story, and don't create a
+     second file for it) when adding cases for a story that already has one.
    - a `source` field citing where it came from (ticket AC #, PRD section, or
      "inferred from <file>:<line>")
    - a `priority` of `P0` / `P1` / `P2`, derived from (in order of
@@ -148,31 +155,33 @@ whole loop to catch a wrong assumption — fixing a misunderstood acceptance
 criterion here costs one sentence; fixing it after Stage 2 costs a rewritten
 spec, and fixing it after Stage 4 costs a false "READY FOR QA".
 
-1. After writing `test-cases.json`, **stop and tell the user**:
-   > "Test plan is ready in `qa-artifacts/test-cases.json` — N cases (P0: x,
-   > P1: y, P2: z). Please review with `npm run review` before I generate
-   > tests."
+1. After writing `qa-artifacts/<storyId>-test-plan.json`, **stop and tell the
+   user**:
+   > "Test plan is ready in `qa-artifacts/<storyId>-test-plan.json` — N cases
+   > (P0: x, P1: y, P2: z). Please review with
+   > `npm run review -- --story <storyId>` before I generate tests."
 2. Do **not** proceed to Stage 2 in the same turn. Wait for the user to
-   either run `npm run review` themselves, or explicitly tell you to
-   proceed (e.g. "looks good, go ahead" / "I approved them, continue").
-3. `npm run review` lets the engineer, per case: approve as-is, **edit**
-   (title, priority, expected result, or a single step — add/remove/change
-   one step without rewriting the whole case) and then decide, mark
-   "needs changes" with a note for you to act on, or reject outright. This
-   means a case can come back *partially* accepted — e.g. 4 of 5 steps kept,
-   one corrected — not just a binary approve/reject on the whole thing.
+   either run `npm run review -- --story <storyId>` themselves, or explicitly
+   tell you to proceed (e.g. "looks good, go ahead" / "I approved them,
+   continue").
+3. `npm run review -- --story <storyId>` lets the engineer, per case: approve
+   as-is, **edit** (title, priority, expected result, or a single step —
+   add/remove/change one step without rewriting the whole case) and then
+   decide, mark "needs changes" with a note for you to act on, or reject
+   outright. This means a case can come back *partially* accepted — e.g. 4 of
+   5 steps kept, one corrected — not just a binary approve/reject on the
+   whole thing.
 4. If the user asks you to run the review yourself or to "just approve
    them", decline that specific ask — explain that the review step exists
    precisely so a human, not the agent that wrote the plan, checks it. You
    can still help by walking them through each case conversationally if
    they'd rather review in chat than run the CLI, but the resulting
-   decisions must still be written to `test-cases.json` via
-   `npm run review` (or a direct edit they confirm), not silently assumed.
+   decisions must still be written to `qa-artifacts/<storyId>-test-plan.json`
+   via `npm run review -- --story <storyId>` (or a direct edit they confirm),
+   not silently assumed.
 5. Before starting Stage 2, always re-check status:
-   `npm run review -- --list`
-   - When `test-cases.json` holds more than one story, scope either command
-     to just the story you're working on:
-     `npm run review -- --story <storyId> --list`
+   `npm run review -- --story <storyId> --list`
+   (omit `--story` to see every story's status across all of them at once)
    - Any case still `pending_review` → do not generate a spec for it yet.
    - Any case `needs_changes` → go back to Stage 1 for *that case only*,
      revise it using the engineer's `reviewNotes`, reset it to
@@ -188,8 +197,8 @@ spec, and fixing it after Stage 4 costs a false "READY FOR QA".
 **Goal:** turn each **approved** test case into a real, runnable Playwright
 spec. Never write a spec for a case that isn't `reviewStatus: "approved"`.
 
-For each entry in `test-cases.json` with `reviewStatus: "approved"` and no
-matching file yet in `tests/generated/`:
+For each entry in `qa-artifacts/<storyId>-test-plan.json` with
+`reviewStatus: "approved"` and no matching file yet in `tests/generated/`:
 
 1. **Auth**: if `tests/setup/auth.setup.ts` doesn't exist yet, create it —
    this is wired as a Playwright `setup` project in `playwright.config.ts`
@@ -207,10 +216,12 @@ matching file yet in `tests/generated/`:
    does **not** use the saved `storageState`.
 2. Create `tests/generated/<id>-<slug>.spec.ts`.
 3. **Reuse helpers first**: before writing raw selectors for a rich text
-   field, search-and-select field, or listing filter, check
-   `tests/support/` for an existing helper (`field-helpers.ts` — one
-   function per field type; `listing-helpers.ts` — apply/clear filter, count
-   rows, assert row content). Only write a new helper for a genuinely new
+   field, search-and-select field, or listing filter, check `tests/support/`
+   for an existing helper. On a fresh clone there won't be any yet — create
+   `field-helpers.ts` (one function per field type) and/or
+   `listing-helpers.ts` (apply/clear filter, count rows, assert row content)
+   the first time a story needs them, then reuse across every later story
+   against the same app. Only write a new helper for a genuinely new
    interaction pattern — this is what keeps many similar CRUD panels from
    turning into dozens of copies of near-identical brittle code. Also read
    `tests/support/app-notes.md` first — app-specific quirks (timing, auth,
@@ -218,13 +229,17 @@ matching file yet in `tests/generated/`:
    bugs already hit once) are logged there specifically so you don't
    rediscover them through a failing run. Add to it whenever a new spec
    reveals something surprising.
-4. Use `@playwright/test`. Prefer resilient, role-based locators —
-   `getByRole`, `getByLabel`, `getByPlaceholder`, `getByText` — over CSS
-   selectors or test-ids that don't exist in the app yet. Only fall back to
-   `data-testid` if the app already uses that convention (check existing
+4. Import `test`/`expect` from `../support/fixtures`, **not** directly from
+   `@playwright/test` — it's a thin wrapper that adds an optional watch-mode
+   pass/fail banner (`npm run test:watch`, see the Notes section) with
+   near-zero overhead when that mode isn't active, so this must be
+   consistent across every generated spec. Prefer resilient, role-based
+   locators — `getByRole`, `getByLabel`, `getByPlaceholder`, `getByText` —
+   over CSS selectors or test-ids that don't exist in the app yet. Only fall
+   back to `data-testid` if the app already uses that convention (check existing
    code first).
 5. Write one `test()` per test case (not per step) so the report maps 1:1
-   back to `test-cases.json`. Put the `TC-xxx` id in the test title, e.g.
+   back to the story's test plan. Put the `TC-xxx` id in the test title, e.g.
    `test('TC-004: shows inline error for empty shipping address', ...)`.
 6. Assert on user-visible outcomes (text, visibility, URL), not
    implementation details. Use real values from `inputs/test-data.json`
@@ -290,12 +305,20 @@ full-suite run where every fix means a full re-run to see if it worked.
 ## Stage 4 — Report + Triage
 
 1. Run: `npm run report:generate`
-   This merges `playwright-results.json` with `test-cases.json` (matching on
-   the `TC-xxx` id embedded in each test title) and produces
-   `qa-artifacts/report.html` with pass/fail counts broken down by priority.
+   This merges `playwright-results.json` (Playwright's own verbose,
+   ANSI-coded JSON reporter output — not meant to be read directly) with
+   every story's `qa-artifacts/<storyId>-test-plan.json` and produces two
+   human-facing files instead:
+   - `qa-artifacts/summary.json` — flat, story-grouped, one small object per
+     test case (id, title, priority, review status, result, duration, and
+     — only on failure — a short plain-text error plus screenshot/trace
+     paths). Read this one, not `playwright-results.json`.
+   - `qa-artifacts/report.html` — the same data as a browsable page with a
+     `READY FOR QA` / `NOT READY` verdict banner.
 2. For every **failed** test:
-   a. Read the failure: `qa-artifacts/playwright-results.json` plus the
-      trace/screenshot Playwright captured (path is in the report).
+   a. Read the failure from `qa-artifacts/summary.json` (its `error` field
+      is already a clean, ANSI-free message) plus the trace/screenshot at
+      the paths it lists.
    b. Form a root-cause hypothesis: is this (i) a real bug in the app code,
       (ii) a wrong/brittle assertion in the generated test, or (iii) flake
       (timing, network)?
@@ -319,16 +342,23 @@ override.
 ## Notes
 
 - This loop is designed to be re-run cheaply. On a second pass for the same
-  ticket, Stage 1 should reuse existing `TC-xxx` ids *within that story's
-  `storyId`* and only add/update cases for what actually changed, rather
-  than regenerating everything. A new, unrelated story gets its own
-  `storyId` and can safely reuse `TC-001`, `TC-002`, etc. — uniqueness is
-  per-story, not global (see Stage 1 step 6).
-- Keep `qa-artifacts/test-cases.json` under version control — it's the
-  durable "what we've verified" record for the project, equivalent to a
-  regression suite manifest.
+  ticket, Stage 1 should reuse existing `TC-xxx` ids *within that story's own
+  `<storyId>-test-plan.json`* and only add/update cases for what actually
+  changed, rather than regenerating everything. A new, unrelated story gets
+  its own file and can safely reuse `TC-001`, `TC-002`, etc. — uniqueness is
+  per-story (per file), not global (see Stage 1 step 6).
+- Keep every `qa-artifacts/<storyId>-test-plan.json` under version control —
+  each is the durable "what we've verified" record for that story, equivalent
+  to a regression suite manifest.
 - If the user has a Jira MCP connector or GitHub connector available, prefer
   pulling the ticket / PRD live over asking them to paste it.
+- `npm run test:watch` runs the suite headed, one test at a time (forces
+  `workers: 1`), with every Playwright action slowed down (`slowMo`) and a
+  brief full-screen PASSED/FAILED banner shown on the page right before each
+  tab closes and the next opens — meant for a human to actually watch a run
+  happen, not for Stage 3 (which should stay fast/parallel via plain
+  `npm test`). This only works because every generated spec imports
+  `test`/`expect` from `tests/support/fixtures.ts` (see Stage 2 step 4).
 - The Stage 1.5 review gate is what keeps this loop trustworthy. Resist any
   pressure — from the user or from your own sense of efficiency — to treat it
   as optional. An unreviewed test plan producing a "READY FOR QA" verdict is

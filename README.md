@@ -4,7 +4,8 @@ A small, local, agent-driven system that:
 
 1. Reads a **Jira story** + **PRD** + your actual **React source code** +
    (optionally) a **Postman collection** for exact field values and seed data
-2. Generates a structured **test plan** (`qa-artifacts/test-cases.json`)
+2. Generates a structured **test plan** (`qa-artifacts/<storyId>-test-plan.json`,
+   one file per story)
 3. Generates real **Playwright** end-to-end tests from that plan
 4. Runs them locally against your dev server
 5. Produces a **severity-triaged HTML report** with a `READY FOR QA` / `NOT READY` verdict
@@ -19,12 +20,12 @@ machine, driven by Claude Code (or any coding agent that can read a
 inputs/jira-story.md + inputs/prd.md + your React source
         │
         ▼  Stage 1 — Test Planner (agent reads everything, decides what to test)
-qa-artifacts/test-cases.json   (reviewStatus: "pending_review")
+qa-artifacts/<storyId>-test-plan.json   (reviewStatus: "pending_review")
         │
-        ▼  Stage 1.5 — Human Review Gate  (npm run review — BLOCKING)
+        ▼  Stage 1.5 — Human Review Gate  (npm run review -- --story <storyId> — BLOCKING)
         │     engineer approves / requests changes / rejects each case
         ▼
-qa-artifacts/test-cases.json   (reviewStatus: "approved" for cases moving on)
+qa-artifacts/<storyId>-test-plan.json   (reviewStatus: "approved" for cases moving on)
         │
         ▼  Stage 2 — Test Writer (agent writes real specs, approved cases only)
 tests/generated/*.spec.ts
@@ -33,7 +34,7 @@ tests/generated/*.spec.ts
 qa-artifacts/playwright-results.json + playwright-report/
         │
         ▼  Stage 4 — Report + Triage (agent classifies failures, may fix + rerun)
-qa-artifacts/report.html   →  READY FOR QA / NOT READY
+qa-artifacts/summary.json + qa-artifacts/report.html   →  READY FOR QA / NOT READY
 ```
 
 The review gate is not optional and not cosmetic: `scripts/generate-report.ts`
@@ -64,14 +65,22 @@ From this repo, with your frontend dev server already running:
 claude "run qa-loop for the story in inputs/jira-story.example.md, using inputs/prd.example.md as the PRD, against the app in ../my-react-app"
 ```
 
+Or, with live Jira access configured (see "Connecting to Jira" below), just
+give a ticket key and skip the manual export entirely:
+
+```
+claude "run qa-loop for CAR-17366 against the app in ../my-react-app"
+```
+
 Claude Code will pick up the `qa-loop` skill automatically (skills are
 auto-discovered from `.claude/skills/`), generate the test plan, then **stop
 and wait for you** — it will not write any test code until you've reviewed
 the plan:
 
 ```bash
-npm run review          # walk through each proposed test case interactively
-npm run review -- --list   # just check current review status, no prompts
+npm run review -- --story CAR-17366           # walk through that story's cases interactively
+npm run review -- --story CAR-17366 --list    # just check that story's review status, no prompts
+npm run review -- --list                       # status across every story at once, no prompts
 ```
 
 For each case you can:
@@ -96,30 +105,59 @@ QA_BASE_URL=http://localhost:3000 npm test
 npm run report:generate
 ```
 
+## Connecting to Jira
+
+By default, Stage 1 reads a pasted ticket or a file under `inputs/`. To skip
+the manual export and fetch a ticket live by key instead:
+
+1. Generate a Jira Cloud API token at
+   `https://id.atlassian.com/manage-profile/security/api-tokens` (prefer
+   "create token with scopes" and grant only `read:jira-work` if your org
+   offers it — this only ever needs read access).
+2. Add three lines to `.env` (already gitignored):
+   ```
+   JIRA_BASE_URL=https://your-org.atlassian.net
+   JIRA_EMAIL=your-atlassian-login-email
+   JIRA_API_TOKEN=<the token>
+   ```
+3. Fetch a ticket:
+   ```bash
+   npm run fetch:jira -- CAR-17366
+   ```
+   This writes `inputs/CAR-17366.md` (title, status, priority, assignee,
+   description, linked issues) via `scripts/fetch-jira-story.ts` — the same
+   shape Stage 1 already reads from a manual export, so the rest of the loop
+   is unaffected by where the ticket came from.
+
+If your organization instead has the Atlassian MCP connector available in
+Claude Code (`/mcp`), Stage 1 prefers that over the token-based script when
+both are present — one less credential to manage, at the cost of needing an
+interactive login rather than working unattended.
+
 ## Running it manually (no agent, just to see the mechanics)
 
-The repo ships with a **worked example** (checkout address validation) so you
-can see the full shape end-to-end before wiring in your real app:
-
-- `inputs/jira-story.example.md` — the ticket
-- `inputs/prd.example.md` — the PRD excerpt
-- `qa-artifacts/test-cases.json` — Stage 1 output for that ticket
-- `tests/generated/TC-001-empty-required-fields.spec.ts` — Stage 2 output for one case
+Once at least one story has been through the loop, its
+`qa-artifacts/<storyId>-test-plan.json` and matching `tests/generated/*.spec.ts`
+files are a real, runnable worked example of the full shape end-to-end — e.g.
+this repo's own `qa-artifacts/NIRF-OTHER-DETAILS-test-plan.json` plus
+`tests/generated/TC-001-listing-loads-default-sort.spec.ts` (Stage 2 output
+for its first case).
 
 To try it against a real app, point `QA_BASE_URL` at it and adjust the
-selectors in the example spec to match your actual markup. The example
-test-cases.json ships already marked `approved` so you can run the pipeline
-end-to-end immediately; try `npm run review -- --list` to see what that
-looks like, then:
+selectors in the example specs to match your actual markup; try
+`npm run review -- --story NIRF-OTHER-DETAILS --list` to see what a fully
+reviewed plan looks like, then:
 
 ```bash
 npm test
 npm run report:generate
 open qa-artifacts/report.html   # or: npm run report:open
 
-npm run test:headed  → playwright test --headed — opens a real, visible browser window for each test, running normal speed.
+npm run test:headed  → playwright test --headed — opens a real, visible browser window for each test, running normal speed (still parallel across workers).
 
-npm run test:ui → playwright test --ui — Playwright's UI Mode: a dedicated app showing a timeline of every test, live DOM snapshots per action, network log, console log, and pick/replay individual tests. This is usually the better one for actually watching/debugging what's happening.
+npm run test:watch → one test at a time, slowed down, with a brief PASSED/FAILED banner shown on the page before each tab closes and the next opens — meant to actually watch a run happen from start to finish, not to debug a specific failure.
+
+npm run test:ui → playwright test --ui — Playwright's UI Mode: a dedicated app showing a timeline of every test, live DOM snapshots per action, network log, console log, and pick/replay individual tests. This is usually the better one for actually debugging what's happening in one specific test.
 
 ```
 
@@ -161,11 +199,11 @@ add a parallel `qa-loop-backend` skill that:
 - Stage 1: reads the same ticket/PRD plus Django views/serializers/urls
 - Stage 2: writes pytest/DRF `APITestCase` tests instead of Playwright specs
 - Stage 3: runs `pytest --json-report`
-- Stage 4: reuses the same `test-cases.json` shape and a backend variant of
-  `generate-report.ts` (or extend the existing one to merge both JSON shapes
-  into one combined report)
+- Stage 4: reuses the same per-story `<storyId>-test-plan.json` shape and a
+  backend variant of `generate-report.ts` (or extend the existing one to
+  merge both JSON shapes into one combined report)
 
-Keeping the `test-cases.json` schema shared across FE/BE means one report can
+Keeping the test-plan schema shared across FE/BE means one report can
 eventually show a single "ready for QA" verdict across both layers.
 
 ## File map
@@ -174,13 +212,17 @@ eventually show a single "ready for QA" verdict across both layers.
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
 playwright.config.ts                ← local runner config
 package.json                        ← scripts: test, report:generate, ...
-scripts/generate-report.ts          ← merges results + test-cases → report.html
-scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects the test plan
-qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2
-qa-artifacts/test-cases.json        ← Stage 1 output (example included)
-qa-artifacts/playwright-results.json← Stage 3 output (generated on test run)
-qa-artifacts/report.html            ← Stage 4 output (generated on report run)
+scripts/generate-report.ts          ← merges results + every story's test plan → summary.json + report.html
+scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects one story's test plan
+scripts/test-plan-store.ts          ← shared load/save/discover for per-story test-plan files
+scripts/fetch-jira-story.ts         ← pulls a Jira ticket live into inputs/<KEY>.md (see "Connecting to Jira")
+qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2 (shared by every story's file)
+qa-artifacts/<storyId>-test-plan.json ← Stage 1 output, one file per story (examples included)
+qa-artifacts/playwright-results.json← Stage 3 output (Playwright's raw JSON reporter -- machine input, don't read directly)
+qa-artifacts/summary.json           ← Stage 4 output: clean, flat, story-grouped -- the file to actually read
+qa-artifacts/report.html            ← Stage 4 output: the same data as a browsable page
 tests/generated/*.spec.ts           ← Stage 2 output (example included)
+tests/support/fixtures.ts           ← every spec imports test/expect from here (adds test:watch's overlay)
 tests/setup/auth.setup.ts.example   ← copy to auth.setup.ts to enable storageState reuse
 tests/support/README.md             ← convention for shared field/listing helpers
 inputs/*.example.md                 ← example ticket + PRD
@@ -196,11 +238,7 @@ playwright-report/                  ← Playwright's own trace/screenshot viewer
   across specs instead of logging in per-test. `playwright.config.ts` wires
   this as a `setup` project automatically once the real file exists — until
   then, tests run unauthenticated exactly as before, nothing breaks.
-- `tests/support/` — shared Playwright helpers (`field-helpers.ts`,
-  `listing-helpers.ts`) for field types and listing/filter interactions that
-  repeat across similar CMS panels. See `tests/support/README.md`.
-
-
-
-
-claude "run qa-loop for the story in /Users/himanshu/Desktop/prd.txt,  as the PRD, against the app in function OtherDetailsListing in file - /Users/himanshu/Documents/frontend_projects/cnext-frontend-cms/src/client/components/cms/NIRF_Data/otherDetailsPages.js and url is - http://localhost:3000/cms/nirf-data/other-details?college_id=2"
+- `tests/support/` — shared Playwright helpers for field types and
+  listing/filter interactions that repeat across similar CMS panels
+  (`field-helpers.ts`, `listing-helpers.ts` — created on first need, not
+  shipped up front). See `tests/support/README.md`.

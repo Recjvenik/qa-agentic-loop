@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "QA Loop Test Case",
-  "description": "One entry per test case in qa-artifacts/test-cases.json. Produced by Stage 1 (Test Planner), consumed by Stage 2 (Test Writer) and Stage 4 (Report).",
+  "description": "One entry per test case in a story's qa-artifacts/<storyId>-test-plan.json (one file per story). Produced by Stage 1 (Test Planner), consumed by Stage 2 (Test Writer) and Stage 4 (Report).",
   "type": "array",
   "items": {
     "type": "object",
@@ -15,7 +15,7 @@
       "storyId": {
         "type": "string",
         "minLength": 1,
-        "description": "Groups cases by originating Jira ticket/story, e.g. 'JIRA-1234' or a descriptive slug when no ticket exists (e.g. 'NIRF-OTHER-DETAILS'). Case ids (TC-xxx) are only unique within a storyId, not globally, once multiple stories share this file."
+        "description": "Groups cases by originating Jira ticket/story, e.g. 'JIRA-1234' or a descriptive slug when no ticket exists (e.g. 'NIRF-OTHER-DETAILS'). Must match every other case's storyId in the same file (one file per story, named <storyId>-test-plan.json) -- case ids (TC-xxx) only need to be unique within that file, not globally across other stories' files."
       },
       "title": {
         "type": "string",

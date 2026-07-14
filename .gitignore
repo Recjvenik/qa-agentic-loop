@@ -1,8 +1,65 @@
+# Dependencies
 node_modules/
+
+# Secrets / credentials -- real values only ever belong in .env locally
 .env
 tests/setup/storageState.json
 tests/setup/session-cookies.local.json
-qa-artifacts/playwright-results.json
-qa-artifacts/report.html
+
+# tests/setup/auth.setup.ts is Stage 2 output -- written once per app from
+# auth.setup.ts.example (the template that ships) with that app's real
+# login selectors filled in. Regenerated per environment, not shipped, so
+# this stays a bare, reusable tool template rather than tied to one app.
+tests/setup/auth.setup.ts
+
+# tests/generated/*.spec.ts is Stage 2 output too -- the folder ships (via
+# .gitkeep) but not the specs themselves; each environment regenerates its
+# own suite by running Stage 1 + Stage 2 against whatever app it targets.
+tests/generated/*
+!tests/generated/.gitkeep
+
+# qa-artifacts/ -- run output + accumulated test plans, all excluded except
+# the schema (a real config file the scripts need, not generated data).
+# Note: this also excludes qa-artifacts/<storyId>-test-plan.json, the
+# reviewed test-plan state SKILL.md otherwise recommends keeping in git --
+# a deliberate call to keep the distributed repo to code only; each
+# developer/environment builds up its own test-plan history locally.
+qa-artifacts/*
+!qa-artifacts/test-cases.schema.json
 playwright-report/
 test-results/
+
+# Real ticket/PRD/collection inputs -- regenerate via `npm run fetch:jira -- <KEY>`
+# or paste fresh per-story; only the *.example.* templates are meant to ship
+# with the repo.
+inputs/*.pdf
+inputs/*.md
+inputs/*.json
+!inputs/*.example.md
+!inputs/*.example.json
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+
+# Claude Code local runtime state -- machine-specific, never shared between
+# developers even though they'll each run Claude Code against this repo.
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+.claude/scheduled_tasks.json
+.claude/routines/.state/
+.claude/worktrees/
+.claude/checkpoints/
+.claude/mailbox/
+.claude/agent-registry.json
+.claude/agent-memory-local
+.claude/first-run
+.claude/assistant-daemon-state.json
+
+# Agentic dev-workflow scratch state (e.g. superpowers:subagent-driven-development
+# progress tracking) -- a working artifact of whoever ran that workflow, not
+# something the next developer needs.
+.superpowers/
+.claude
+
+CAR.

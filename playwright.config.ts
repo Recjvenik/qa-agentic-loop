@@ -21,6 +21,16 @@ if (fs.existsSync('.env')) process.loadEnvFile('.env');
 const STORAGE_STATE_PATH = 'tests/setup/storageState.json';
 const hasAuthSetup = fs.existsSync('tests/setup/auth.setup.ts');
 
+// Set by `npm run test:watch` -- forces one test at a time (so only one tab
+// is ever open) and slows down every Playwright action, so a human watching
+// a headed run can actually follow what's happening instead of it flashing
+// by. tests/support/fixtures.ts also checks this to show a brief
+// PASSED/FAILED banner on the page right before each tab closes. Forced
+// here (not just via the --workers=1 CLI flag in the script) so QA_WATCH
+// alone is enough to get sequential execution even if someone invokes
+// playwright directly.
+const isWatchMode = !!process.env.QA_WATCH;
+
 export default defineConfig({
   testDir: './tests',
   // This app's local dev server takes ~20s+ to first-render a CMS page even
@@ -29,7 +39,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: true,
   retries: 1, // one retry to separate real bugs from flakes before they hit the report
-  workers: process.env.CI ? 2 : undefined,
+  workers: isWatchMode ? 1 : process.env.CI ? 2 : undefined,
 
   reporter: [
     ['list'],
@@ -42,6 +52,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
+    launchOptions: isWatchMode ? { slowMo: 400 } : {},
   },
 
   projects: [

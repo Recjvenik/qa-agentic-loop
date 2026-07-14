@@ -6,7 +6,10 @@
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
+    "test:watch": "QA_WATCH=1 playwright test --headed --workers=1",
     "test:ui": "playwright test --ui",
+    "fetch:jira": "tsx scripts/fetch-jira-story.ts",
+    "qa:plan": "bash scripts/qa-plan.sh",
     "review": "tsx scripts/review-test-plan.ts",
     "report:generate": "tsx scripts/generate-report.ts",
     "report:open": "tsx scripts/generate-report.ts --open",
