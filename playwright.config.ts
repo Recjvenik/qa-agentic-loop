@@ -34,12 +34,40 @@ const hasAuthSetup = fs.existsSync('tests/setup/auth.setup.ts');
 // get sequential execution even if someone invokes playwright directly.
 const isWatchMode = !!process.env.QA_WATCH;
 
+// Cross-browser matrix. Chromium always runs; enable more once a suite is
+// stable via QA_BROWSERS (comma-separated), e.g.:
+//   QA_BROWSERS=chromium,webkit,mobile-chrome npm test
+// Extra browsers reuse storageState the same way chromium does. Keeping this
+// opt-in (chromium-only by default) avoids tripling every run's cost and
+// surfacing browser-specific flakiness before the core suite is trustworthy.
+const EXTRA_BROWSERS: Record<string, (typeof devices)[string]> = {
+  webkit: devices['Desktop Safari'],
+  firefox: devices['Desktop Firefox'],
+  'mobile-chrome': devices['Pixel 7'],
+  'mobile-safari': devices['iPhone 14'],
+};
+const requestedBrowsers = (process.env.QA_BROWSERS || 'chromium')
+  .split(',')
+  .map((b) => b.trim())
+  .filter(Boolean);
+
+const extraBrowserProjects = requestedBrowsers
+  .filter((b) => b !== 'chromium' && EXTRA_BROWSERS[b])
+  .map((b) => ({
+    name: b,
+    use: {
+      ...EXTRA_BROWSERS[b],
+      ...(hasAuthSetup ? { storageState: STORAGE_STATE_PATH } : {}),
+    },
+    dependencies: hasAuthSetup ? ['setup'] : [],
+    testIgnore: [/auth\.setup\.ts$/, /login\..*\.spec\.ts$/],
+  }));
+
 export default defineConfig({
   testDir: './tests',
   // This app's local dev server takes ~20s+ to first-render a CMS page even
   // warm (large unminified bundle) -- defaults are bumped accordingly.
   timeout: 60_000,
-  expect: { timeout: 15_000 },
   fullyParallel: true,
   retries: 1, // one retry to separate real bugs from flakes before they hit the report
   workers: isWatchMode ? 1 : process.env.CI ? 2 : undefined,
@@ -49,6 +77,19 @@ export default defineConfig({
     ['json', { outputFile: 'qa-artifacts/playwright-results.json' }],
     ['html', { outputFolder: 'playwright-report', open: 'never' }],
   ],
+
+  // Visual-regression baselines. Committed per environment (they're the
+  // reference images a run diffs against), stored next to the specs under
+  // tests/generated/__screenshots__/<spec>/<name>-<project>.png. Opt in from a
+  // spec with `await expect(page).toHaveScreenshot('dashboard.png')`; update
+  // baselines after an intentional UI change with `npm run test:update-snapshots`.
+  // maxDiffPixelRatio tolerates sub-percent anti-aliasing noise so a real
+  // layout break trips it but font-hinting jitter doesn't.
+  snapshotPathTemplate: '{testDir}/generated/__screenshots__/{testFileName}/{arg}-{projectName}{ext}',
+  expect: {
+    timeout: 15_000,
+    toHaveScreenshot: { maxDiffPixelRatio: 0.01 },
+  },
 
   use: {
     baseURL: qaConfig.app.baseURL,
@@ -79,8 +120,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: /login\..*\.spec\.ts$/,
     },
-    // Add more browsers once the suite is stable:
-    // { name: 'webkit', use: { ...devices['Desktop Safari'] } },
-    // { name: 'mobile-chrome', use: { ...devices['Pixel 7'] } },
+    // Extra browsers, opt-in via QA_BROWSERS (see EXTRA_BROWSERS above).
+    ...extraBrowserProjects,
   ],
 });

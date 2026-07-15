@@ -20,6 +20,11 @@ tests/setup/auth.setup.ts
 # tests/generated/*.spec.ts is Stage 2 output too -- the folder ships (via
 # .gitkeep) but not the specs themselves; each environment regenerates its
 # own suite by running Stage 1 + Stage 2 against whatever app it targets.
+# This also covers visual-regression baselines under
+# tests/generated/__screenshots__/ -- like the specs, they're specific to one
+# app's rendered UI, so they don't ship in this generic tool repo. A team using
+# this against their own app that wants committed baselines should un-ignore
+# that path in their fork (see docs/VISUAL-REGRESSION.md).
 tests/generated/*
 !tests/generated/.gitkeep
 

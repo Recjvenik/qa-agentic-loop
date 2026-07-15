@@ -1,0 +1,85 @@
+# QA Agentic Loop — CI gate
+#
+# What this does out of the box (the `verify` job): typecheck + lint the tool's
+# own code on every push/PR. This runs anywhere, needs no target app, and keeps
+# the tool itself healthy.
+#
+# What it CAN'T do generically: run the e2e suite + verdict gate. That needs the
+# *target app's* dev server running and reachable at qa.config.json's baseURL,
+# plus generated specs (which are gitignored and regenerated per environment).
+# CI has neither by default. The `e2e-gate` job below is therefore a documented
+# TEMPLATE, disabled by default — enable it in a repo that has committed specs
+# and a way to boot its app in CI (see the comments inside it).
+#
+# The verdict gate itself is just `npm run report:generate`, which exits
+# non-zero on NOT READY — so wherever you can run the suite (CI or a pre-push
+# hook), gating is one command.
+
+name: qa-loop
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    name: Typecheck + lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  # --------------------------------------------------------------------------
+  # TEMPLATE — disabled by default (the `if: false` guard). To use it:
+  #   1. Remove `if: false`.
+  #   2. Replace the "Start target app" step with however your app boots in CI
+  #      (check it out, install it, run its dev/preview server in the
+  #      background), and set QA_BASE_URL to where it listens.
+  #   3. Ensure your generated specs are available — either commit them for CI
+  #      (override the .gitignore for a CI-specific path) or regenerate them in
+  #      a prior step. By default tests/generated/* is gitignored.
+  #   4. Provide app credentials as repo secrets (APP_QA_USERNAME / _PASSWORD).
+  # The gate is `report:generate`, which exits non-zero on NOT READY FOR QA.
+  # --------------------------------------------------------------------------
+  e2e-gate:
+    name: E2E suite + READY-FOR-QA gate
+    runs-on: ubuntu-latest
+    if: false # <-- remove to enable (see comments above)
+    needs: verify
+    env:
+      QA_BASE_URL: http://localhost:3000
+      APP_QA_USERNAME: ${{ secrets.APP_QA_USERNAME }}
+      APP_QA_PASSWORD: ${{ secrets.APP_QA_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run install:browsers
+
+      - name: Start target app
+        run: echo "TODO: boot your app's dev server here and wait for $QA_BASE_URL to respond"
+
+      - name: Run e2e suite
+        run: npm test
+
+      - name: Generate report + enforce verdict
+        run: npm run report:generate # exits non-zero on NOT READY FOR QA
+
+      - name: Upload report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-report
+          path: |
+            qa-artifacts/summary.json
+            qa-artifacts/report.html
+            playwright-report/

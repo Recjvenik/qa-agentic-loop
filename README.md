@@ -209,29 +209,63 @@ way a normal test runner would — the difference is the report it leaves
 behind is already severity-triaged for whoever looks at it next (QA, or the
 next engineer).
 
-## Extending to the Django backend later
+A ready-made GitHub Actions workflow ships at
+[`.github/workflows/qa-loop.yml`](.github/workflows/qa-loop.yml). Out of the box
+it typechecks + lints on every push/PR; it also includes a disabled-by-default
+`e2e-gate` job that runs the suite and enforces the verdict once you wire in how
+your app boots in CI (see the comments in that file).
 
-This scaffold is deliberately frontend-first. To add backend coverage later,
-add a parallel `qa-loop-backend` skill that:
-- Stage 1: reads the same ticket/PRD plus Django views/serializers/urls
-- Stage 2: writes pytest/DRF `APITestCase` tests instead of Playwright specs
-- Stage 3: runs `pytest --json-report`
-- Stage 4: reuses the same per-story `<storyId>-test-plan.json` shape and a
-  backend variant of `generate-report.ts` (or extend the existing one to
-  merge both JSON shapes into one combined report)
+## Cross-browser testing
 
-Keeping the test-plan schema shared across FE/BE means one report can
-eventually show a single "ready for QA" verdict across both layers.
+Runs use Chromium only by default. Once a suite is stable, opt into more
+browsers per run with `QA_BROWSERS` (comma-separated):
+
+```bash
+npm run install:browsers:all                                  # once: adds webkit + firefox
+QA_BROWSERS=chromium,webkit,mobile-chrome npm test
+```
+
+Supported values: `chromium` (always on), `webkit`, `firefox`, `mobile-chrome`,
+`mobile-safari`. Each extra browser reuses the same login `storageState`. Keep
+it chromium-only until the core suite is trustworthy — enabling all browsers
+triples run time and surfaces browser-specific flakiness.
+
+## Visual regression
+
+Functional tests check behavior, not appearance. Opt into screenshot snapshots
+per spec with `await expect(page).toHaveScreenshot('name.png')`, then refresh
+baselines after an intentional UI change with `npm run test:update-snapshots`.
+Full guide, including how to commit baselines for CI in your own fork:
+[docs/VISUAL-REGRESSION.md](docs/VISUAL-REGRESSION.md).
+
+## What this does and doesn't replace
+
+This loop is built to shrink human QA as far as honestly possible — but an
+e2e-only loop can't cover visual regressions, exploratory testing, subjective
+UX, or backend logic. Before telling your team "no more QA," read
+[docs/LIMITS.md](docs/LIMITS.md): it's explicit about the residual QA surface
+and how to close it (visual regression → a11y → cross-browser → a backend loop).
+
+The backend loop in particular — a parallel `qa-loop-backend` skill writing
+pytest/DRF tests and reusing the same per-story schema, so one report shows a
+single verdict across frontend + backend — is sketched in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#extending-it) and
+[docs/LIMITS.md](docs/LIMITS.md).
 
 ## File map
 
 ```
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
+.github/workflows/qa-loop.yml       ← CI: typecheck+lint on PRs; opt-in e2e verdict gate
+docs/SETUP.md                       ← first-time setup walkthrough
+docs/ARCHITECTURE.md                ← how it's built, for contributors
+docs/LIMITS.md                      ← what QA this does / doesn't replace
+docs/VISUAL-REGRESSION.md           ← screenshot snapshot guide
 qa.config.json                      ← per-clone config (app path, baseURL, login) — gitignored, made by `npm run init`
 qa.config.example.json              ← template for the above (ships)
 qa.config.schema.json               ← JSON Schema / editor validation for qa.config.json (ships)
-playwright.config.ts                ← local runner config (reads qa.config.json)
-package.json                        ← scripts: init, doctor, test, report:generate, ...
+playwright.config.ts                ← local runner config (reads qa.config.json; QA_BROWSERS matrix; snapshot baselines)
+package.json                        ← scripts: init, doctor, test, test:update-snapshots, report:generate, ...
 scripts/init.ts                     ← `npm run init`: interactive setup (writes qa.config.json + .env)
 scripts/doctor.ts                   ← `npm run doctor`: re-runnable environment health check
 scripts/config.ts                   ← single source of truth for reading qa.config.json (used by config + scripts)
