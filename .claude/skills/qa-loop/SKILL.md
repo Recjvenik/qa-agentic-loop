@@ -268,7 +268,14 @@ full-suite run where every fix means a full re-run to see if it worked.
 
 1. Immediately after writing each spec in Stage 2 — before moving on to the
    next test case — run it by itself:
-   `npx playwright test tests/generated/<file>.spec.ts --workers=1`
+   `npx playwright test tests/generated/<file>.spec.ts --workers=1 --retries=0`
+   `--retries=0` overrides the project default here specifically: a retry
+   exists to separate real bugs from flakes in the full Stage 3 run, but
+   during solo iteration a deterministic bug (wrong locator, bad
+   assumption) fails identically both times — the retry just doubles how
+   long it takes to see the failure and start fixing it. Drop the flag
+   (i.e. use the config default) once you're re-running a spec that's
+   already passing, to catch any lingering flakiness before moving on.
 2. If it fails, form a root-cause hypothesis before touching anything (same
    triage categories as Stage 4: real app bug vs brittle test vs flake).
    Common test-authoring bugs to check for first (see

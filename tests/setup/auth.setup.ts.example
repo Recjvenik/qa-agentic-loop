@@ -1,8 +1,15 @@
+import fs from 'fs';
 import { test as setup, expect } from '@playwright/test';
 
-// This runs once before the rest of the suite (wired as the "setup" project
-// in playwright.config.ts). It logs in and saves cookies/localStorage to
-// storageState.json so every other test starts already authenticated.
+// This runs before the rest of the suite (wired as the "setup" project in
+// playwright.config.ts, which every other project depends on) -- and that
+// means it re-runs on *every single* `playwright test` invocation, including
+// a Stage 2.5 dry-run of just one spec file. Without the freshness check
+// below, that's a full login (page load + form fill + submit + a redirect
+// wait) paid again and again while iterating on a single spec -- easily
+// 10-15+ seconds burned per dry-run for zero benefit, since the session
+// from 30 seconds ago is still perfectly valid. Skipping when storageState
+// is still fresh turns that into a near-instant file-stat check instead.
 //
 // TO USE: copy this file to tests/setup/auth.setup.ts and replace the
 // selectors/credentials below with your actual login form — or, if a
@@ -12,8 +19,14 @@ import { test as setup, expect } from '@playwright/test';
 // just the template it starts from.
 
 const STORAGE_STATE_PATH = 'tests/setup/storageState.json';
+const MAX_SESSION_AGE_MS = 2 * 60 * 60 * 1000; // re-login periodically in case the session expires server-side
 
 setup('authenticate', async ({ page }) => {
+  if (fs.existsSync(STORAGE_STATE_PATH)) {
+    const ageMs = Date.now() - fs.statSync(STORAGE_STATE_PATH).mtimeMs;
+    if (ageMs < MAX_SESSION_AGE_MS) return; // still fresh -- skip the login round-trip entirely
+  }
+
   await page.goto('/login');
 
   // Replace with real field labels/selectors from your login component.

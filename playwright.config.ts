@@ -22,13 +22,12 @@ const STORAGE_STATE_PATH = 'tests/setup/storageState.json';
 const hasAuthSetup = fs.existsSync('tests/setup/auth.setup.ts');
 
 // Set by `npm run test:watch` -- forces one test at a time (so only one tab
-// is ever open) and slows down every Playwright action, so a human watching
-// a headed run can actually follow what's happening instead of it flashing
-// by. tests/support/fixtures.ts also checks this to show a brief
-// PASSED/FAILED banner on the page right before each tab closes. Forced
-// here (not just via the --workers=1 CLI flag in the script) so QA_WATCH
-// alone is enough to get sequential execution even if someone invokes
-// playwright directly.
+// is ever open) and slows down every Playwright action by 1.2s, so a human
+// watching a headed run can actually follow what's happening instead of it
+// flashing by. tests/support/fixtures.ts also shows a PASSED/FAILED banner
+// on the page for 3.5s right before each tab closes. Forced here (not just
+// via the --workers=1 CLI flag in the script) so QA_WATCH alone is enough to
+// get sequential execution even if someone invokes playwright directly.
 const isWatchMode = !!process.env.QA_WATCH;
 
 export default defineConfig({
@@ -52,7 +51,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
-    launchOptions: isWatchMode ? { slowMo: 400 } : {},
+    launchOptions: isWatchMode ? { slowMo: 1_200 } : {},
   },
 
   projects: [

@@ -5,12 +5,12 @@ import { test as base, expect } from '@playwright/test';
 // so there's one place to hook cross-cutting run behavior.
 //
 // Currently: an optional "watch mode" (QA_WATCH=1, set by `npm run
-// test:watch`) that shows a brief full-screen PASSED/FAILED banner on the
-// page right before Playwright's own teardown closes it, so a human
-// watching a headed, single-worker run can actually see each test's outcome
-// before its tab closes and the next one opens. This is a no-op (near-zero
-// overhead) when QA_WATCH isn't set, so it's safe to import in every spec,
-// not just watch-mode runs.
+// test:watch`) that shows a full-screen PASSED/FAILED banner on the page for
+// 3.5s right before Playwright's own teardown closes it, so a human
+// watching a headed, single-worker, slowed-down (see playwright.config.ts's
+// slowMo) run can actually see each test's outcome before its tab closes and
+// the next one opens. This is a no-op (near-zero overhead) when QA_WATCH
+// isn't set, so it's safe to import in every spec, not just watch-mode runs.
 //
 // Implemented as an auto fixture (auto: true) rather than test.afterEach --
 // afterEach registers to whichever file's suite calls it, so it wouldn't
@@ -39,7 +39,7 @@ export const test = base.extend<{ qaWatchOverlay: void }>({
           },
           { label, color }
         );
-        await page.waitForTimeout(1500);
+        await page.waitForTimeout(3_500);
       } catch {
         // page/context may already be gone (e.g. a crash) -- nothing to
         // show, and not worth failing the test over.

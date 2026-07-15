@@ -1,5 +1,9 @@
 # QA Agentic Loop
 
+> **New to this project?** Start with **[SETUP.md](SETUP.md)** — a
+> step-by-step guide to getting this running on your own computer for the
+> first time. Come back to this file afterward for day-to-day usage.
+
 A small, local, agent-driven system that:
 
 1. Reads a **Jira story** + **PRD** + your actual **React source code** +
