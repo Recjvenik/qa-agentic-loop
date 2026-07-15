@@ -104,118 +104,109 @@ npm run install:browsers
 
 ---
 
-## Step 4 — Set up your secrets file (`.env`)
+## Step 4 — Configure it (the wizard does the rest)
 
-This tool needs two kinds of login credentials to work:
-1. A login for the actual app it's going to test (a CMS admin panel).
-2. *(Optional)* Access to your organization's Jira, so it can pull ticket
-   details automatically instead of you copy-pasting them.
-
-These are **secrets** — they should never be shared, emailed, or committed to
-git. That's exactly what a file named `.env` is for: it lives only on your
-own computer, git is already configured to ignore it, and every tool in this
-project reads credentials from it automatically.
-
-**Create the file:**
+Run:
 
 ```bash
-touch .env
+npm run init
 ```
 
-Then open `.env` in any text editor and paste in the following, filling in
-the blanks (explained one by one below):
+This asks you a handful of questions and writes two files for you — no
+hand-editing required:
 
-```
-APP_QA_USERNAME=
-APP_QA_PASSWORD=
+- **`qa.config.json`** — where the app you're testing lives, its dev-server
+  URL, and (optionally) its login form details. Local to your machine; git
+  ignores it.
+- **`.env`** — your secret credentials (app login, and optionally Jira). Also
+  gitignored — these never get committed or shared.
 
-JIRA_BASE_URL=https://your-org.atlassian.net
-JIRA_EMAIL=
-JIRA_API_TOKEN=
-```
+It asks about:
 
-> The easiest way to create this file is `npm run init`, which asks these
-> questions interactively and writes both `.env` and `qa.config.json` for you.
-> The manual steps below are the fallback if you'd rather edit by hand.
+1. **The app under test** — the path to its source code (e.g.
+   `../my-app`) and the URL its dev server runs at (default
+   `http://localhost:3000`).
+2. **Login** — whether the app needs a login, and its credentials. You can let
+   the agent detect the login form's fields for you (recommended), or type them
+   in. Credentials go into `.env` (as `APP_QA_USERNAME` / `APP_QA_PASSWORD`),
+   never into `qa.config.json`.
+3. **Jira** *(optional)* — enable it to fetch tickets live by key. You'll need
+   a Jira API token (see below); if you skip Jira, you can still paste ticket
+   text in manually.
 
-- **`APP_QA_USERNAME` / `APP_QA_PASSWORD`** — a real login for the app you're
-  testing (ideally a dedicated test/QA account, not your personal one). Ask
-  your team lead if you don't have one. (The older names `CMS_QA_USERNAME` /
-  `CMS_QA_PASSWORD` still work too, for backward compatibility.)
-- **`JIRA_BASE_URL`** — your company's Jira web address (replace
-  `your-org` with your actual organization's name — check the URL you use to
-  browse Jira in your own browser).
-- **`JIRA_EMAIL`** — the email you personally log into Jira with.
-- **`JIRA_API_TOKEN`** — *not* your Jira password. This is a special access
-  code, generated separately:
-  1. Go to **https://id.atlassian.com/manage-profile/security/api-tokens**
-     (log in with the same account as `JIRA_EMAIL` above).
-  2. Click **"Create API token"**.
-  3. Give it any label you like (e.g. `qa-agentic-loop`).
-  4. Copy the code shown — it's only ever shown once, so copy it immediately.
-  5. Paste it as the value of `JIRA_API_TOKEN` above.
+When it finishes, it runs a **health check** and prints a green/red checklist,
+then gives you the exact first command to run. Re-run `npm run init` any time to
+change answers, or `npm run doctor` to re-check your environment without the
+questions.
 
-The Jira section is optional — if you skip it, you can still paste ticket
-text in manually instead of fetching it automatically. Everything else
-requires the CMS login to be filled in.
+### Getting a Jira API token (only if you enable Jira)
+
+`JIRA_API_TOKEN` is **not** your Jira password — it's a separate access code:
+
+1. Go to **https://id.atlassian.com/manage-profile/security/api-tokens**
+   (log in with the account you use for Jira).
+2. Click **"Create API token"**, give it any label (e.g. `qa-agentic-loop`).
+3. Copy the code immediately — it's only shown once — and paste it when the
+   wizard asks, or into `.env` as `JIRA_API_TOKEN`.
+
+> Prefer a read-only token if your org offers scoped tokens — this only ever
+> needs read access to fetch a ticket.
+
+### Manual fallback
+
+If you'd rather not use the wizard, copy `qa.config.example.json` to
+`qa.config.json` and edit it, and create a `.env` with `APP_QA_USERNAME` /
+`APP_QA_PASSWORD` (and the three `JIRA_*` vars if using Jira). The old
+`CMS_QA_USERNAME` / `CMS_QA_PASSWORD` names still work for backward
+compatibility. A one-off `QA_BASE_URL=http://localhost:5000 npm test` overrides
+the configured URL for a single run.
 
 ---
 
-## Step 5 — Point this tool at the app you're testing
+## Step 5 — Start the app you're testing, then check everything
 
-This tool doesn't test itself — it tests a *separate* web application (e.g.
-your team's CMS). That application needs to be:
+This tool doesn't test itself — it tests a *separate* web application. Start
+that app's dev server the normal way your team runs it (usually `npm run dev`
+or `npm start` inside *that* project's folder — ask your team if unsure), at
+the URL you gave the wizard.
 
-1. **Running** on your computer, the normal way your team already starts it
-   (usually something like `npm run dev` or `npm start` inside *that*
-   project's own folder — ask your team if unsure).
-2. **Reachable at a URL** — by default, this tool assumes
-   `http://localhost:3000`. If your app runs somewhere else, tell this tool
-   by setting an extra line before any test command, e.g.:
-   ```bash
-   QA_BASE_URL=http://localhost:5000 npm test
-   ```
-
----
-
-## Step 6 — Check that everything actually works
-
-Run this to confirm the project itself is set up correctly (this doesn't
-need the other app running yet — it just checks the tool's own code):
+Then confirm everything is wired up:
 
 ```bash
-npm run verify
+npm run doctor    # re-checks: browsers installed, app reachable, creds present, ...
 ```
 
-You should see no errors (a couple of harmless warnings are fine). If this
-fails, something in Steps 1–3 didn't complete — see
-[Troubleshooting](#troubleshooting) below.
+A green checklist means you're ready. (You can also run `npm run verify` to
+check the tool's own code typechecks and lints — this doesn't need the target
+app running.)
 
-Once your app (Step 5) is running, you can do a full first run — this
-example pulls a real ticket from Jira and studies your app's code together
-in one go (replace `CAR-12345` with a real ticket key from your team, and the
-folder path with wherever your app's code actually lives):
+Now do your first real run — replace `CAR-12345` with a real ticket key and
+the path with wherever your app lives:
 
 ```bash
-npm run fetch:jira -- CAR-12345
-npm run qa:plan -- CAR-12345 ../your-app-folder
+claude "run qa-loop for CAR-12345 against the app in ../your-app-folder"
 ```
 
-This will take a couple of minutes and end by telling you to run
-`npm run review -- --story CAR-12345` — that's your cue that it worked.
+It'll generate a test plan and then stop and ask you to review it with
+`npm run review -- --story CAR-12345` — that's your cue that it worked. From
+there, day-to-day usage is in the [README](../README.md).
 
 ---
 
 ## What to do after setup
 
 Day-to-day usage — reviewing a proposed test plan, running tests, reading
-reports — is covered in the main **[README.md](README.md)**, which assumes
+reports — is covered in the main **[README.md](../README.md)**, which assumes
 you've already completed this setup guide. That's the file to come back to
 once you're up and running.
 
 ---
 
 ## Troubleshooting
+
+> **First thing to try:** run `npm run doctor`. It checks the most common
+> setup problems (browsers not installed, app not reachable, credentials
+> missing, wrong URL) and tells you exactly which one is wrong.
 
 **`command not found: node` / `npm` after installing Node.js**
 Close and reopen your terminal window completely (installers often need a

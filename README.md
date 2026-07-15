@@ -1,8 +1,12 @@
 # QA Agentic Loop
 
-> **New to this project?** Start with **[SETUP.md](SETUP.md)** — a
+> **New to this project?** Start with **[docs/SETUP.md](docs/SETUP.md)** — a
 > step-by-step guide to getting this running on your own computer for the
 > first time. Come back to this file afterward for day-to-day usage.
+>
+> **Other docs:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (how it's built,
+> for contributors) · [docs/LIMITS.md](docs/LIMITS.md) (what QA this does and
+> doesn't replace — read before promising your team "no more QA").
 
 A small, local, agent-driven system that:
 
