@@ -126,17 +126,22 @@ Then open `.env` in any text editor and paste in the following, filling in
 the blanks (explained one by one below):
 
 ```
-CMS_QA_USERNAME=
-CMS_QA_PASSWORD=
+APP_QA_USERNAME=
+APP_QA_PASSWORD=
 
 JIRA_BASE_URL=https://your-org.atlassian.net
 JIRA_EMAIL=
 JIRA_API_TOKEN=
 ```
 
-- **`CMS_QA_USERNAME` / `CMS_QA_PASSWORD`** — a real login for the app you're
+> The easiest way to create this file is `npm run init`, which asks these
+> questions interactively and writes both `.env` and `qa.config.json` for you.
+> The manual steps below are the fallback if you'd rather edit by hand.
+
+- **`APP_QA_USERNAME` / `APP_QA_PASSWORD`** — a real login for the app you're
   testing (ideally a dedicated test/QA account, not your personal one). Ask
-  your team lead if you don't have one.
+  your team lead if you don't have one. (The older names `CMS_QA_USERNAME` /
+  `CMS_QA_PASSWORD` still work too, for backward compatibility.)
 - **`JIRA_BASE_URL`** — your company's Jira web address (replace
   `your-org` with your actual organization's name — check the URL you use to
   browse Jira in your own browser).
@@ -226,7 +231,7 @@ connection and can take a few minutes. Let it finish.
 
 **Tests fail immediately saying something like "401" or "credentials
 rejected"**
-Double-check `.env` — either `CMS_QA_USERNAME`/`CMS_QA_PASSWORD` are wrong,
+Double-check `.env` — either `APP_QA_USERNAME`/`APP_QA_PASSWORD` are wrong,
 or (for Jira commands) `JIRA_EMAIL`/`JIRA_API_TOKEN` are wrong or the token
 has expired. Regenerate the Jira token if unsure (Step 4).
 

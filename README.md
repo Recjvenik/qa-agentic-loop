@@ -56,10 +56,19 @@ repo is plumbing: config, schema, and the report generator.
 ```bash
 npm install
 npm run install:browsers   # installs Playwright's Chromium
+npm run init               # interactive: writes qa.config.json + .env for you
 ```
 
-Start your React app's dev server separately (e.g. `npm run dev` in your app
-repo), and note the URL — default assumed is `http://localhost:3000`.
+`npm run init` asks where your app lives, its dev-server URL, login details,
+and (optionally) Jira credentials, writes `qa.config.json` and `.env` (both
+gitignored), then runs a health check so anything missing surfaces now rather
+than at first test run. Re-run it any time to change answers, or run
+`npm run doctor` to re-check the environment without the questions.
+
+Start your app's dev server separately (e.g. `npm run dev` in your app repo).
+The URL you gave `init` is stored as `qa.config.json`'s `baseURL` (default
+`http://localhost:3000`); a one-off `QA_BASE_URL=... npm test` still overrides
+it.
 
 ## Running the loop with Claude Code
 
@@ -214,8 +223,14 @@ eventually show a single "ready for QA" verdict across both layers.
 
 ```
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
-playwright.config.ts                ← local runner config
-package.json                        ← scripts: test, report:generate, ...
+qa.config.json                      ← per-clone config (app path, baseURL, login) — gitignored, made by `npm run init`
+qa.config.example.json              ← template for the above (ships)
+qa.config.schema.json               ← JSON Schema / editor validation for qa.config.json (ships)
+playwright.config.ts                ← local runner config (reads qa.config.json)
+package.json                        ← scripts: init, doctor, test, report:generate, ...
+scripts/init.ts                     ← `npm run init`: interactive setup (writes qa.config.json + .env)
+scripts/doctor.ts                   ← `npm run doctor`: re-runnable environment health check
+scripts/config.ts                   ← single source of truth for reading qa.config.json (used by config + scripts)
 scripts/generate-report.ts          ← merges results + every story's test plan → summary.json + report.html
 scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects one story's test plan
 scripts/test-plan-store.ts          ← shared load/save/discover for per-story test-plan files

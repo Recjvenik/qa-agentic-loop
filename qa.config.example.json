@@ -1,0 +1,21 @@
+{
+  "$schema": "./qa.config.schema.json",
+  "app": {
+    "name": "my-app",
+    "path": "../my-app",
+    "baseURL": "http://localhost:3000"
+  },
+  "auth": {
+    "enabled": true,
+    "loginPath": "/login",
+    "usernameEnv": "APP_QA_USERNAME",
+    "passwordEnv": "APP_QA_PASSWORD",
+    "usernameLabel": "Username",
+    "passwordLabel": "Password",
+    "submitLabel": "Log in",
+    "successHeading": "Dashboard"
+  },
+  "jira": {
+    "enabled": false
+  }
+}

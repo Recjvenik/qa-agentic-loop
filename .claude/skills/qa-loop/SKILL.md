@@ -27,6 +27,21 @@ suggestions. Each stage reads the previous stage's output file, so partial
 re-runs are cheap: if only the code changed, you often only need to re-run
 Stage 3 onward.
 
+## Configuration: qa.config.json
+
+Before anything else, read `qa.config.json` (created by `npm run init`; if it's
+absent, the tool falls back to defaults — `../my-app`, `http://localhost:3000`,
+`/login`). It tells you, per clone:
+- `app.path` — where the app's source code lives (read components from here)
+- `app.name` — the slug for this app's support folder, `tests/support/<name>/`
+- `app.baseURL` — the dev-server URL tests run against
+- `auth.*` — login page path, credential env-var names, and (if the engineer
+  filled them in) the login form's field labels / submit text / success signal
+
+Prefer these values over anything hardcoded or guessed. If a needed value is
+missing (e.g. `app.path` empty), ask the user or suggest they run
+`npm run init`, rather than assuming one app's convention.
+
 ## Inputs you need before starting
 
 Ask the user for (or find in the repo) whichever of these exist — proceed with

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { test as setup, expect } from '@playwright/test';
+import { loadConfig, resolveCredentials } from '../../scripts/config';
 
 // This runs before the rest of the suite (wired as the "setup" project in
 // playwright.config.ts, which every other project depends on) -- and that
@@ -21,21 +22,28 @@ import { test as setup, expect } from '@playwright/test';
 const STORAGE_STATE_PATH = 'tests/setup/storageState.json';
 const MAX_SESSION_AGE_MS = 2 * 60 * 60 * 1000; // re-login periodically in case the session expires server-side
 
+// Login form details come from qa.config.json's `auth` block (filled in by
+// `npm run init`), so this template doesn't hardcode any one app's selectors.
+// The qa-loop skill may still overwrite this file in Stage 2 with something
+// more precise (e.g. driving the real component, or hitting a Postman
+// login endpoint) -- config is just the zero-code starting point.
+const { auth } = loadConfig();
+const { username, password } = resolveCredentials(auth);
+
 setup('authenticate', async ({ page }) => {
   if (fs.existsSync(STORAGE_STATE_PATH)) {
     const ageMs = Date.now() - fs.statSync(STORAGE_STATE_PATH).mtimeMs;
     if (ageMs < MAX_SESSION_AGE_MS) return; // still fresh -- skip the login round-trip entirely
   }
 
-  await page.goto('/login');
+  await page.goto(auth.loginPath);
 
-  // Replace with real field labels/selectors from your login component.
-  await page.getByLabel('Username').fill(process.env.CMS_QA_USERNAME || 'REPLACE_ME');
-  await page.getByLabel('Password').fill(process.env.CMS_QA_PASSWORD || 'REPLACE_ME');
-  await page.getByRole('button', { name: 'Log in' }).click();
+  await page.getByLabel(auth.usernameLabel || 'Username').fill(username || 'REPLACE_ME');
+  await page.getByLabel(auth.passwordLabel || 'Password').fill(password || 'REPLACE_ME');
+  await page.getByRole('button', { name: auth.submitLabel || 'Log in' }).click();
 
-  // Replace with something that reliably confirms login succeeded.
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  // Confirms login succeeded -- set auth.successHeading in qa.config.json.
+  await expect(page.getByRole('heading', { name: auth.successHeading || 'Dashboard' })).toBeVisible();
 
   await page.context().storageState({ path: STORAGE_STATE_PATH });
 });

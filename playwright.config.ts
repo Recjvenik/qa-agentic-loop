@@ -1,7 +1,11 @@
 import fs from 'fs';
 import { defineConfig, devices } from '@playwright/test';
+import { loadConfig } from './scripts/config';
 
-if (fs.existsSync('.env')) process.loadEnvFile('.env');
+// loadConfig() reads qa.config.json (or falls back to defaults), loads .env,
+// and applies the QA_BASE_URL runtime override -- one source of truth shared
+// with the scripts. See scripts/config.ts.
+const qaConfig = loadConfig();
 
 /**
  * Local, agent-driven e2e config.
@@ -47,7 +51,7 @@ export default defineConfig({
   ],
 
   use: {
-    baseURL: process.env.QA_BASE_URL || 'http://localhost:3000',
+    baseURL: qaConfig.app.baseURL,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
