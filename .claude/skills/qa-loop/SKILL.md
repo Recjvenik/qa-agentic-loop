@@ -88,10 +88,21 @@ cause of flaky generated CMS tests:
   its own non-native listbox, has known selector quirks) or a custom
   combobox? Check the imports and rendered structure.
 
-If either is present and a matching helper doesn't already exist in
-`tests/support/`, build the helper first (see Stage 2), then reuse it for
-every field of that type across every panel — don't hand-roll the
-interaction per test.
+If either is present and a matching helper doesn't already exist in the
+per-app support folder (`tests/support/<app>/`, see Stage 2), build the helper
+first, then reuse it for every field of that type across every panel — don't
+hand-roll the interaction per test.
+
+**Per-app support folder convention:** app-specific helpers and the
+discovered-quirks log do NOT live directly in `tests/support/` — that folder
+ships only generic scaffolding (`fixtures.ts`, `app-notes.example.md`). Each
+target app gets its own gitignored subfolder `tests/support/<app>/` (use a
+short slug for the app, e.g. the app's repo folder name) holding its
+`app-notes.md`, `field-helpers.ts`, and `listing-helpers.ts`. On the first
+story against a new app, create that subfolder and copy
+`tests/support/app-notes.example.md` to `tests/support/<app>/app-notes.md`.
+Generated specs import app helpers from `../support/<app>/…` and `test`/`expect`
+from `../support/fixtures` (which ships and is shared across all apps).
 
 ## Stage 1 — Test Planner
 
@@ -216,18 +227,20 @@ For each entry in `qa-artifacts/<storyId>-test-plan.json` with
    does **not** use the saved `storageState`.
 2. Create `tests/generated/<id>-<slug>.spec.ts`.
 3. **Reuse helpers first**: before writing raw selectors for a rich text
-   field, search-and-select field, or listing filter, check `tests/support/`
-   for an existing helper. On a fresh clone there won't be any yet — create
+   field, search-and-select field, or listing filter, check the per-app
+   folder `tests/support/<app>/` for an existing helper. On a fresh clone
+   there won't be any yet — create the `tests/support/<app>/` folder and its
    `field-helpers.ts` (one function per field type) and/or
    `listing-helpers.ts` (apply/clear filter, count rows, assert row content)
    the first time a story needs them, then reuse across every later story
    against the same app. Only write a new helper for a genuinely new
    interaction pattern — this is what keeps many similar CRUD panels from
    turning into dozens of copies of near-identical brittle code. Also read
-   `tests/support/app-notes.md` first — app-specific quirks (timing, auth,
-   missing ARIA roles, framework selector gotchas, common test-authoring
-   bugs already hit once) are logged there specifically so you don't
-   rediscover them through a failing run. Add to it whenever a new spec
+   `tests/support/<app>/app-notes.md` first (copy it from
+   `tests/support/app-notes.example.md` if it doesn't exist yet) — app-specific
+   quirks (timing, auth, missing ARIA roles, framework selector gotchas, common
+   test-authoring bugs already hit once) are logged there specifically so you
+   don't rediscover them through a failing run. Add to it whenever a new spec
    reveals something surprising.
 4. Import `test`/`expect` from `../support/fixtures`, **not** directly from
    `@playwright/test` — it's a thin wrapper that adds an optional watch-mode
@@ -279,7 +292,7 @@ full-suite run where every fix means a full re-run to see if it worked.
 2. If it fails, form a root-cause hypothesis before touching anything (same
    triage categories as Stage 4: real app bug vs brittle test vs flake).
    Common test-authoring bugs to check for first (see
-   `tests/support/app-notes.md`):
+   `tests/support/<app>/app-notes.md`):
    - a "before" count/value read immediately after `page.goto`, before the
      app's first async load has resolved
    - a wait implemented as "X is hidden/gone" on an element that may not
@@ -295,8 +308,9 @@ full-suite run where every fix means a full re-run to see if it worked.
    Stage 4 — fixing N accumulated bugs against one slow full-suite run is
    much more expensive than fixing them one at a time here.
 4. If a fix reveals something about the app or framework worth remembering
-   (not specific to this one test), add a line to `tests/support/app-notes.md`
-   so the next story doesn't hit the same thing.
+   (not specific to this one test), add a line to
+   `tests/support/<app>/app-notes.md` so the next story doesn't hit the same
+   thing.
 
 ## Stage 3 — Run
 

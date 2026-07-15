@@ -227,6 +227,8 @@ qa-artifacts/summary.json           ← Stage 4 output: clean, flat, story-group
 qa-artifacts/report.html            ← Stage 4 output: the same data as a browsable page
 tests/generated/*.spec.ts           ← Stage 2 output (example included)
 tests/support/fixtures.ts           ← every spec imports test/expect from here (adds test:watch's overlay)
+tests/support/app-notes.example.md  ← template copied to tests/support/<app>/app-notes.md on first run
+tests/support/<app>/                ← gitignored per-app helpers + notes (built up per target app)
 tests/setup/auth.setup.ts.example   ← copy to auth.setup.ts to enable storageState reuse
 tests/support/README.md             ← convention for shared field/listing helpers
 inputs/*.example.md                 ← example ticket + PRD
@@ -242,7 +244,10 @@ playwright-report/                  ← Playwright's own trace/screenshot viewer
   across specs instead of logging in per-test. `playwright.config.ts` wires
   this as a `setup` project automatically once the real file exists — until
   then, tests run unauthenticated exactly as before, nothing breaks.
-- `tests/support/` — shared Playwright helpers for field types and
-  listing/filter interactions that repeat across similar CMS panels
-  (`field-helpers.ts`, `listing-helpers.ts` — created on first need, not
-  shipped up front). See `tests/support/README.md`.
+- `tests/support/<app>/` — a gitignored, per-app folder of Playwright helpers
+  for field types and listing/filter interactions that repeat across similar
+  panels (`field-helpers.ts`, `listing-helpers.ts`, `app-notes.md` — created on
+  first need, not shipped up front). Only generic scaffolding (`fixtures.ts`,
+  `app-notes.example.md`) ships in `tests/support/` itself, so this stays a
+  reusable tool template rather than tied to one team's app. See
+  `tests/support/README.md`.
