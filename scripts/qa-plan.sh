@@ -17,11 +17,12 @@ STORY="${1:?Usage: npm run qa:plan -- <STORY-KEY> <path-to-app>}"
 APP_PATH="${2:?Usage: npm run qa:plan -- <STORY-KEY> <path-to-app>}"
 
 PROMPT="Run qa-loop Stage 1 (Test Planner) ONLY for ${STORY} against the app in ${APP_PATH}. \
-If inputs/${STORY}.md (or .pdf) doesn't exist yet, fetch the ticket live first (npm run fetch:jira -- ${STORY}, \
+If inputs/${STORY}/${STORY}.md (or .pdf) doesn't exist yet, fetch the ticket live first (npm run fetch:jira -- ${STORY}, \
 if JIRA_* env vars are configured) rather than asking -- this is a non-interactive run, so proceed with \
 whatever is available and note anything missing in the summary instead of blocking. \
-Read the ticket, any PRD/Postman/test-data under inputs/ if present, and the actual source code the story \
-touches. Write qa-artifacts/${STORY}-test-plan.json conforming to qa-artifacts/test-cases.schema.json, \
+Read the ticket and any PRD/Postman/test-data in inputs/${STORY}/ ONLY -- do not read other stories' \
+folders under inputs/, they belong to different tickets. Also read the actual source code the story \
+touches. Write qa-artifacts/${STORY}/test-plan.json conforming to qa-artifacts/test-cases.schema.json, \
 following the qa-loop skill's Stage 1 instructions exactly (including the 'Before Stage 1' tricky-field check). \
 Print the summary table of cases (id/title/priority) as your final output. \
 Do NOT proceed to Stage 1.5, Stage 2, or any later stage under any circumstances -- stop immediately after \

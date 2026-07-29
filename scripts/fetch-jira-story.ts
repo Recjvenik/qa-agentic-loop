@@ -3,10 +3,15 @@
  * scripts/fetch-jira-story.ts
  *
  * Pulls a Jira issue live via the Jira Cloud REST API (v3) and writes it as
- * a Markdown file under inputs/, in the same shape Stage 1 of the qa-loop
- * skill already reads from a pasted ticket or PDF export -- so the rest of
- * the loop doesn't need to know whether the story came from Jira directly
- * or a manual export.
+ * a Markdown file at inputs/<KEY>/<KEY>.md, in the same shape Stage 1 of the
+ * qa-loop skill already reads from a pasted ticket or PDF export -- so the
+ * rest of the loop doesn't need to know whether the story came from Jira
+ * directly or a manual export.
+ *
+ * The per-story folder is what keeps stories isolated: Stage 1 reads only
+ * inputs/<KEY>/, so one story's PRD/collection/test-data never leaks into
+ * another story's test plan. Drop that story's PRD, Postman collection and
+ * test-data.json into the same folder.
  *
  * Auth: Basic (email + API token), per Jira Cloud's REST API. Generate a
  * token at https://id.atlassian.com/manage-profile/security/api-tokens and
@@ -19,11 +24,9 @@
 
 import fs from 'fs';
 import path from 'path';
+import { ROOT, ensureDir, inputsDir } from './story-paths';
 
 if (fs.existsSync('.env')) process.loadEnvFile('.env');
-
-const ROOT = path.resolve(__dirname, '..');
-const INPUTS_DIR = path.join(ROOT, 'inputs');
 
 interface AdfNode {
   type: string;
@@ -195,11 +198,17 @@ async function main() {
     const issue = await fetchIssue(baseUrl, email, token, key);
     const markdown = renderMarkdown(issue, baseUrl);
 
-    if (!fs.existsSync(INPUTS_DIR)) fs.mkdirSync(INPUTS_DIR, { recursive: true });
-    const outPath = path.join(INPUTS_DIR, `${issue.key}.md`);
+    // inputs/<KEY>/<KEY>.md -- the folder is this story's input sandbox.
+    const storyInputs = inputsDir(issue.key);
+    ensureDir(storyInputs);
+    const outPath = path.join(storyInputs, `${issue.key}.md`);
     fs.writeFileSync(outPath, markdown, 'utf8');
 
     console.log(`Fetched ${issue.key}: "${issue.fields.summary}" -> ${path.relative(ROOT, outPath)}`);
+    console.log(
+      `Put this story's PRD / Postman collection / test-data.json in ${path.relative(ROOT, storyInputs)}/ too ` +
+      `-- Stage 1 reads only that folder for ${issue.key}.`
+    );
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);

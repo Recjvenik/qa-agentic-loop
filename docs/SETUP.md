@@ -158,8 +158,8 @@ If you'd rather not use the wizard, copy `qa.config.example.json` to
 `qa.config.json` and edit it, and create a `.env` with `APP_QA_USERNAME` /
 `APP_QA_PASSWORD` (and the three `JIRA_*` vars if using Jira). The old
 `CMS_QA_USERNAME` / `CMS_QA_PASSWORD` names still work for backward
-compatibility. A one-off `QA_BASE_URL=http://localhost:5000 npm test` overrides
-the configured URL for a single run.
+compatibility. A one-off `QA_BASE_URL=http://localhost:5000 npm test -- --story CAR-12345`
+overrides the configured URL for a single run.
 
 ---
 
@@ -190,6 +190,32 @@ claude "run qa-loop for CAR-12345 against the app in ../your-app-folder"
 It'll generate a test plan and then stop and ask you to review it with
 `npm run review -- --story CAR-12345` — that's your cue that it worked. From
 there, day-to-day usage is in the [README](../README.md).
+
+### One thing worth knowing up front: everything is per-story
+
+Each ticket gets its own folder at every step, named after the ticket key:
+
+```
+inputs/CAR-12345/         ← the ticket, its PRD, any test data you add
+qa-artifacts/CAR-12345/   ← the test plan, then the results, summary, and report
+tests/generated/CAR-12345/ ← the browser tests written for it
+```
+
+That's why almost every command below takes `--story CAR-12345`: it tells the
+tool which ticket you mean, and keeps one ticket's work from getting tangled up
+with the last one's. The commands you'll actually use are:
+
+```bash
+npm run review -- --story CAR-12345            # approve the proposed test plan
+npm test -- --story CAR-12345                  # run just this ticket's tests
+npm run report:generate -- --story CAR-12345   # build its report
+npm run report:open -- --story CAR-12345       # open that report in a browser
+```
+
+Leaving `--story` off `npm test` is legal and runs *every* ticket's tests — that
+full pass is useful before a release, but it's slow and not what you want while
+working on one ticket. (`npm run report:generate` requires `--story`, or `--all`
+to build one report per ticket; there's no combined report.)
 
 ---
 
@@ -230,6 +256,25 @@ has expired. Regenerate the Jira token if unsure (Step 4).
 The app you're testing (Step 5) probably isn't running, or is running on a
 different URL/port than `http://localhost:3000`. Start it, or set
 `QA_BASE_URL` to match wherever it actually is.
+
+**`--story <storyId> is required` when running a report**
+Reports are built per ticket, so `npm run report:generate` needs to know which
+one: `npm run report:generate -- --story CAR-12345`. The error message lists the
+tickets it already knows about. Use `--all` if you genuinely want one report per
+ticket.
+
+**`QA_STORY="CAR-12345" has no generated specs at tests/generated/CAR-12345/`**
+No tests have been written for that ticket yet (or the key is misspelled — it's
+case-sensitive, and it has to match the folder name exactly). Run the loop for
+it first; `npm run review -- --list` shows every ticket the tool knows about.
+
+**I upgraded and my old files are in the wrong place**
+Older versions kept everything in flat files (`inputs/CAR-12345.md`,
+`qa-artifacts/CAR-12345-test-plan.json`) instead of per-ticket folders. There's a
+one-time script to move them:
+`npx tsx scripts/migrate-to-story-folders.ts --dry-run` shows what it would move
+without touching anything; drop `--dry-run` to actually do it. See the README's
+"Migrating an existing flat checkout" section.
 
 **I don't know what a "terminal," "clone," or "environment variable" means**
 - A **terminal** is a text-based window where you type commands instead of

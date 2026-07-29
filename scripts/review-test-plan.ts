@@ -4,7 +4,7 @@
  *
  * The human checkpoint between Stage 1 (Test Planner) and Stage 2 (Test
  * Writer). Walks the engineer through every test case in one story's
- * qa-artifacts/<storyId>-test-plan.json that isn't already reviewed, and
+ * qa-artifacts/<storyId>/test-plan.json that isn't already reviewed, and
  * lets them:
  *
  *   - approve it as-is
@@ -25,13 +25,15 @@
  *   npm run review -- --list                     # non-interactive: print every story's status (no editing)
  *
  * --story is required for the interactive mode (there's no single shared
- * file to default to anymore, now that each story has its own test-plan
- * file) -- omitting it prints the known storyIds and exits.
+ * file to default to anymore, now that each story has its own folder) --
+ * omitting it prints the known storyIds and exits.
  */
 
 import readline from 'readline';
+import path from 'path';
 import type { TestCase } from './types';
-import { discoverStoryIds, loadTestPlan, saveTestPlan } from './test-plan-store';
+import { loadAllTestPlans, loadTestPlan, saveTestPlan } from './test-plan-store';
+import { ROOT, discoverStoryIds, resolveStoryId, testPlanPath } from './story-paths';
 
 function printCase(tc: TestCase) {
   console.log('');
@@ -172,33 +174,32 @@ function save(storyId: string, cases: TestCase[]): boolean {
 
 async function main() {
   const args = process.argv.slice(2);
-  const storyIdx = args.indexOf('--story');
-  const storyId = storyIdx !== -1 ? args[storyIdx + 1] : null;
+  const storyId = resolveStoryId(args);
   const isList = args.includes('--list');
+
+  const known = discoverStoryIds();
 
   if (!storyId) {
     if (isList) {
-      const all = discoverStoryIds().flatMap((id) => loadTestPlan(id));
-      printStatusTable(all);
-      process.exit(0);
+      printStatusTable(loadAllTestPlans());
+      return process.exit(0);
     }
-    const known = discoverStoryIds();
     console.error(
-      '--story <storyId> is required for interactive review (each story has its own test-plan file now).\n' +
+      '--story <storyId> is required for interactive review (each story has its own folder now).\n' +
       (known.length
         ? `Known storyIds: ${known.join(', ')}\n`
-        : 'No qa-artifacts/*-test-plan.json files found yet -- run Stage 1 first.\n') +
+        : 'No qa-artifacts/<storyId>/test-plan.json found yet -- run Stage 1 first.\n') +
       'Or run "npm run review -- --list" (no --story) to see every story\'s status at once.'
     );
-    process.exit(1);
+    return process.exit(1);
   }
 
-  if (!discoverStoryIds().includes(storyId)) {
+  if (!known.includes(storyId)) {
     console.error(
-      `No test-plan file found for storyId "${storyId}" (expected qa-artifacts/${storyId}-test-plan.json). ` +
-      `Known storyIds: ${discoverStoryIds().join(', ') || '(none yet)'}`
+      `No test plan found for storyId "${storyId}" (expected ${path.relative(ROOT, testPlanPath(storyId))}). ` +
+      `Known storyIds: ${known.join(', ') || '(none yet)'}`
     );
-    process.exit(1);
+    return process.exit(1);
   }
 
   const cases = loadTestPlan(storyId);

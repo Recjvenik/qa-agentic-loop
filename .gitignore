@@ -17,20 +17,20 @@ qa.config.json
 # this stays a bare, reusable tool template rather than tied to one app.
 tests/setup/auth.setup.ts
 
-# tests/generated/*.spec.ts is Stage 2 output too -- the folder ships (via
-# .gitkeep) but not the specs themselves; each environment regenerates its
+# tests/generated/<storyId>/*.spec.ts is Stage 2 output too -- the folder ships
+# (via .gitkeep) but not the specs themselves; each environment regenerates its
 # own suite by running Stage 1 + Stage 2 against whatever app it targets.
 # This also covers visual-regression baselines under
-# tests/generated/__screenshots__/ -- like the specs, they're specific to one
-# app's rendered UI, so they don't ship in this generic tool repo. A team using
-# this against their own app that wants committed baselines should un-ignore
-# that path in their fork (see docs/VISUAL-REGRESSION.md).
+# tests/generated/<storyId>/__screenshots__/ -- like the specs, they're specific
+# to one app's rendered UI, so they don't ship in this generic tool repo. A team
+# using this against their own app that wants committed baselines should
+# un-ignore that path in their fork (see docs/VISUAL-REGRESSION.md).
 tests/generated/*
 !tests/generated/.gitkeep
 
 # qa-artifacts/ -- run output + accumulated test plans, all excluded except
 # the schema (a real config file the scripts need, not generated data).
-# Note: this also excludes qa-artifacts/<storyId>-test-plan.json, the
+# Note: this also excludes qa-artifacts/<storyId>/test-plan.json, the
 # reviewed test-plan state SKILL.md otherwise recommends keeping in git --
 # a deliberate call to keep the distributed repo to code only; each
 # developer/environment builds up its own test-plan history locally.
@@ -39,12 +39,11 @@ qa-artifacts/*
 playwright-report/
 test-results/
 
-# Real ticket/PRD/collection inputs -- regenerate via `npm run fetch:jira -- <KEY>`
-# or paste fresh per-story; only the *.example.* templates are meant to ship
-# with the repo.
-inputs/*.pdf
-inputs/*.md
-inputs/*.json
+# Real ticket/PRD/collection inputs, now nested per story in inputs/<storyId>/
+# -- regenerate via `npm run fetch:jira -- <KEY>` or paste fresh per-story;
+# only the *.example.* templates are meant to ship with the repo.
+inputs/*
+!inputs/.gitkeep
 !inputs/*.example.md
 !inputs/*.example.json
 

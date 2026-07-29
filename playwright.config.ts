@@ -1,11 +1,51 @@
 import fs from 'fs';
 import { defineConfig, devices } from '@playwright/test';
 import { loadConfig } from './scripts/config';
+import {
+  assertValidStoryId,
+  discoverStoryIds,
+  generatedDir,
+  relHtmlReportDir,
+  relPlaywrightResults,
+  relTestResultsDir,
+  storySpecGlob,
+} from './scripts/story-paths';
 
 // loadConfig() reads qa.config.json (or falls back to defaults), loads .env,
 // and applies the QA_BASE_URL runtime override -- one source of truth shared
 // with the scripts. See scripts/config.ts.
 const qaConfig = loadConfig();
+
+/**
+ * Story scoping. Generated specs live in tests/generated/<storyId>/, so a run
+ * can be limited to one story's suite by pointing testMatch at that folder --
+ * this is what stops `npx playwright test` from running every story ever
+ * generated (the old flat tests/generated/*.spec.ts layout had no way to say
+ * "just this one").
+ *
+ * QA_STORY is the channel (Playwright has no hook for a custom CLI flag), and
+ * `npm test -- --story X` sets it via scripts/run-tests.ts. With QA_STORY
+ * unset, all stories run -- the deliberate "full regression" mode.
+ *
+ * The JSON reporter output goes into that story's own artifacts folder, so
+ * generate-report reads results for the story it was asked about and nothing
+ * else.
+ */
+const storyId = process.env.QA_STORY ? assertValidStoryId(process.env.QA_STORY) : null;
+
+// scripts/run-tests.ts checks this too, and prints it far more nicely; this is
+// the backstop for a direct `QA_STORY=... npx playwright test`, which never
+// passes through the wrapper.
+if (storyId && !fs.existsSync(generatedDir(storyId))) {
+  const known = discoverStoryIds();
+  throw new Error(
+    `QA_STORY="${storyId}" has no generated specs at tests/generated/${storyId}/.\n` +
+    (known.length ? `Stories with a test plan: ${known.join(', ')}` : 'No stories found yet.') +
+    '\nRun Stage 2 (Test Writer) for it first, or unset QA_STORY to run every story.'
+  );
+}
+
+const storyGlob = storyId ? storySpecGlob(storyId) : undefined;
 
 /**
  * Local, agent-driven e2e config.
@@ -60,11 +100,15 @@ const extraBrowserProjects = requestedBrowsers
       ...(hasAuthSetup ? { storageState: STORAGE_STATE_PATH } : {}),
     },
     dependencies: hasAuthSetup ? ['setup'] : [],
+    ...(storyGlob ? { testMatch: storyGlob } : {}),
     testIgnore: [/auth\.setup\.ts$/, /login\..*\.spec\.ts$/],
   }));
 
 export default defineConfig({
   testDir: './tests',
+  // Failure artifacts (traces, screenshots, videos) land under the story's own
+  // folder too, so a story-scoped run's output doesn't sit alongside another's.
+  outputDir: relTestResultsDir(storyId),
   // This app's local dev server takes ~20s+ to first-render a CMS page even
   // warm (large unminified bundle) -- defaults are bumped accordingly.
   timeout: 60_000,
@@ -74,18 +118,20 @@ export default defineConfig({
 
   reporter: [
     ['list'],
-    ['json', { outputFile: 'qa-artifacts/playwright-results.json' }],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }],
+    ['json', { outputFile: relPlaywrightResults(storyId) }],
+    ['html', { outputFolder: relHtmlReportDir(storyId), open: 'never' }],
   ],
 
   // Visual-regression baselines. Committed per environment (they're the
   // reference images a run diffs against), stored next to the specs under
-  // tests/generated/__screenshots__/<spec>/<name>-<project>.png. Opt in from a
-  // spec with `await expect(page).toHaveScreenshot('dashboard.png')`; update
-  // baselines after an intentional UI change with `npm run test:update-snapshots`.
+  // tests/generated/<storyId>/__screenshots__/<spec>/<name>-<project>.png --
+  // {testFileDir} keeps them inside the story's own folder, so one story's
+  // baselines are never diffed against another's. Opt in from a spec with
+  // `await expect(page).toHaveScreenshot('dashboard.png')`; update baselines
+  // after an intentional UI change with `npm run test:update-snapshots`.
   // maxDiffPixelRatio tolerates sub-percent anti-aliasing noise so a real
   // layout break trips it but font-hinting jitter doesn't.
-  snapshotPathTemplate: '{testDir}/generated/__screenshots__/{testFileName}/{arg}-{projectName}{ext}',
+  snapshotPathTemplate: '{testFileDir}/__screenshots__/{testFileName}/{arg}-{projectName}{ext}',
   expect: {
     timeout: 15_000,
     toHaveScreenshot: { maxDiffPixelRatio: 0.01 },
@@ -111,15 +157,20 @@ export default defineConfig({
         ...(hasAuthSetup ? { storageState: STORAGE_STATE_PATH } : {}),
       },
       dependencies: hasAuthSetup ? ['setup'] : [],
+      // Scoped to one story's folder when QA_STORY is set; otherwise every
+      // story's specs run (full regression).
+      ...(storyGlob ? { testMatch: storyGlob } : {}),
       testIgnore: [/auth\.setup\.ts$/, /login\..*\.spec\.ts$/],
     },
     // A separate, unauthenticated project for testing the login form itself
     // (wrong password, empty fields) — deliberately does NOT reuse storageState.
-    {
+    // Login specs are app-level rather than story-level, so a story-scoped run
+    // skips this project entirely instead of re-testing login every time.
+    ...(storyId ? [] : [{
       name: 'unauthenticated',
       use: { ...devices['Desktop Chrome'] },
       testMatch: /login\..*\.spec\.ts$/,
-    },
+    }]),
     // Extra browsers, opt-in via QA_BROWSERS (see EXTRA_BROWSERS above).
     ...extraBrowserProjects,
   ],

@@ -12,8 +12,8 @@ A small, local, agent-driven system that:
 
 1. Reads a **Jira story** + **PRD** + your actual **React source code** +
    (optionally) a **Postman collection** for exact field values and seed data
-2. Generates a structured **test plan** (`qa-artifacts/<storyId>-test-plan.json`,
-   one file per story)
+2. Generates a structured **test plan** (`qa-artifacts/<storyId>/test-plan.json`,
+   one folder per story)
 3. Generates real **Playwright** end-to-end tests from that plan
 4. Runs them locally against your dev server
 5. Produces a **severity-triaged HTML report** with a `READY FOR QA` / `NOT READY` verdict
@@ -24,31 +24,53 @@ machine, driven by Claude Code (or any coding agent that can read a
 
 ## How it works
 
+Everything for one story lives in that story's own folder, at every stage:
+
 ```
-inputs/jira-story.md + inputs/prd.md + your React source
+inputs/<storyId>/  (ticket .md + PRD + optional Postman/test-data) + your React source
         │
         ▼  Stage 1 — Test Planner (agent reads everything, decides what to test)
-qa-artifacts/<storyId>-test-plan.json   (reviewStatus: "pending_review")
+qa-artifacts/<storyId>/test-plan.json   (reviewStatus: "pending_review")
         │
         ▼  Stage 1.5 — Human Review Gate  (npm run review -- --story <storyId> — BLOCKING)
         │     engineer approves / requests changes / rejects each case
         ▼
-qa-artifacts/<storyId>-test-plan.json   (reviewStatus: "approved" for cases moving on)
+qa-artifacts/<storyId>/test-plan.json   (reviewStatus: "approved" for cases moving on)
         │
         ▼  Stage 2 — Test Writer (agent writes real specs, approved cases only)
-tests/generated/*.spec.ts
+tests/generated/<storyId>/<storyId>-<slug>.spec.ts
         │
-        ▼  Stage 3 — Run (Playwright, local)
-qa-artifacts/playwright-results.json + playwright-report/
+        ▼  Stage 3 — Run (npm test -- --story <storyId>)
+qa-artifacts/<storyId>/playwright-results.json + playwright-report/<storyId>/
         │
         ▼  Stage 4 — Report + Triage (agent classifies failures, may fix + rerun)
-qa-artifacts/summary.json + qa-artifacts/report.html   →  READY FOR QA / NOT READY
+qa-artifacts/<storyId>/summary.json + qa-artifacts/<storyId>/report.html
+        →  READY FOR QA / NOT READY  (for that story, and only that story)
 ```
+
+### Why per-story folders
+
+This layout replaced a flat one (`qa-artifacts/<storyId>-test-plan.json`,
+`tests/generated/<slug>.spec.ts`, a single merged `summary.json`), and the flat
+version leaked across stories in three separate ways: "read the inputs" for a
+second story pulled in every previous story's ticket and PRD, a plain test run
+executed every story's specs, and the report merged every story's plan so one
+story's verdict was dragged down by unrelated cases sitting at `not_run`.
+Nesting each story under its own folder makes "just this story" the cheap
+default — pass `--story <storyId>` and every stage reads and writes only that
+folder — while a bare `npm test` stays the full-regression escape hatch.
+
+The one deliberate exception is `tests/support/`, which stays shared per app
+(`tests/support/<app>/`) rather than per story: helpers for a given app's field
+types and listings are meant to be reused across that app's stories. Generated
+specs now sit one directory deeper, so they import them two levels up
+(`../../support/fixtures`).
 
 The review gate is not optional and not cosmetic: `scripts/generate-report.ts`
 will refuse a `READY FOR QA` verdict if any P0/P1 case is still
 `pending_review`, even if its test happens to pass — a passing test written
-from an unreviewed assumption isn't evidence of anything.
+from an unreviewed assumption isn't evidence of anything. It also refuses if a
+P0/P1 case isn't *observed passing* — see [Severity model](#severity-model).
 
 The full instructions for each stage live in
 [`.claude/skills/qa-loop/SKILL.md`](.claude/skills/qa-loop/SKILL.md) — that
@@ -115,12 +137,23 @@ batch. Once you tell Claude to continue, it resumes at Stage 2 and only
 generates specs for cases marked `approved`, using your edited steps where
 you made any.
 
-To re-run just the execution + report (e.g. after you've hand-edited a spec):
+To re-run just the execution + report for that story (e.g. after you've
+hand-edited a spec):
 
 ```bash
-QA_BASE_URL=http://localhost:3000 npm test
-npm run report:generate
+QA_BASE_URL=http://localhost:3000 npm test -- --story CAR-17366
+npm run report:generate -- --story CAR-17366
 ```
+
+`npm test` goes through `scripts/run-tests.ts`, which turns `--story CAR-17366`
+into the `QA_STORY` env var that `playwright.config.ts` reads to scope
+`testMatch` to `tests/generated/CAR-17366/` (Playwright owns its own CLI and has
+no hook for a custom flag, hence the env var — `QA_STORY=CAR-17366 npx
+playwright test` works just as well). Any other flags pass straight through, so
+`npm test -- --story CAR-17366 --headed` does what you'd expect. Leave `--story`
+off and every story's specs run: that's the full-regression pass, and it's the
+right default for a pre-push hook but almost never what you want right after
+generating one story's tests.
 
 ## Connecting to Jira
 
@@ -141,10 +174,12 @@ the manual export and fetch a ticket live by key instead:
    ```bash
    npm run fetch:jira -- CAR-17366
    ```
-   This writes `inputs/CAR-17366.md` (title, status, priority, assignee,
-   description, linked issues) via `scripts/fetch-jira-story.ts` — the same
-   shape Stage 1 already reads from a manual export, so the rest of the loop
-   is unaffected by where the ticket came from.
+   This writes `inputs/CAR-17366/CAR-17366.md` (title, status, priority,
+   assignee, description, linked issues) via `scripts/fetch-jira-story.ts` — the
+   same shape Stage 1 already reads from a manual export, so the rest of the
+   loop is unaffected by where the ticket came from. That folder is the story's
+   input sandbox: drop its PRD, Postman collection, and test-data in beside the
+   ticket, and Stage 1 reads only what's in there.
 
 If your organization instead has the Atlassian MCP connector available in
 Claude Code (`/mcp`), Stage 1 prefers that over the token-based script when
@@ -154,21 +189,20 @@ interactive login rather than working unattended.
 ## Running it manually (no agent, just to see the mechanics)
 
 Once at least one story has been through the loop, its
-`qa-artifacts/<storyId>-test-plan.json` and matching `tests/generated/*.spec.ts`
-files are a real, runnable worked example of the full shape end-to-end — e.g.
-this repo's own `qa-artifacts/NIRF-OTHER-DETAILS-test-plan.json` plus
-`tests/generated/TC-001-listing-loads-default-sort.spec.ts` (Stage 2 output
-for its first case).
+`qa-artifacts/<storyId>/test-plan.json` and the matching
+`tests/generated/<storyId>/*.spec.ts` files are a real, runnable worked example
+of the full shape end-to-end — one folder per story, so you can read a single
+story's plan, specs, and report without any of its neighbours in the way.
 
 To try it against a real app, point `QA_BASE_URL` at it and adjust the
 selectors in the example specs to match your actual markup; try
-`npm run review -- --story NIRF-OTHER-DETAILS --list` to see what a fully
-reviewed plan looks like, then:
+`npm run review -- --list` to see which stories exist and how far each one got,
+then (substituting a real story id):
 
 ```bash
-npm test
-npm run report:generate
-open qa-artifacts/report.html   # or: npm run report:open
+npm test -- --story CAR-17366
+npm run report:generate -- --story CAR-17366
+open qa-artifacts/CAR-17366/report.html   # or: npm run report:open -- --story CAR-17366
 
 npm run test:headed  → playwright test --headed — opens a real, visible browser window for each test, running normal speed (still parallel across workers).
 
@@ -178,6 +212,10 @@ npm run test:ui → playwright test --ui — Playwright's UI Mode: a dedicated a
 
 ```
 
+All three of those go through the same `run-tests.ts` wrapper, so they take
+`--story` as well (`npm run test:headed -- --story CAR-17366`) — worth doing,
+since watching or stepping through *every* story's suite is rarely the point.
+
 ## Severity model
 
 Priority (`P0` / `P1` / `P2`) is carried from the Jira ticket where possible,
@@ -185,9 +223,25 @@ otherwise inferred by the planner from business criticality:
 
 | Priority | Meaning | Gate behavior |
 |---|---|---|
-| P0 | Critical path — auth, payment, data loss | Any failure ⇒ `NOT READY FOR QA` |
-| P1 | Core feature flow | Any failure ⇒ `NOT READY FOR QA` |
+| P0 | Critical path — auth, payment, data loss | Anything short of a pass ⇒ `NOT READY FOR QA` |
+| P1 | Core feature flow | Anything short of a pass ⇒ `NOT READY FOR QA` |
 | P2 | Cosmetic / rare edge case | Failure noted, does not block the verdict |
+
+Note the wording: a P0/P1 case clears the gate only by actually **passing**.
+Earlier versions only looked for `failed`/`timedOut`, which meant a case that
+was skipped — or whose spec was never generated, or whose suite was interrupted
+before reaching it — counted as acceptable, and a suite that never executed at
+all could cheerfully report `READY FOR QA`. That's precisely the false
+confidence this report exists to prevent, so any P0/P1 case not observed
+passing now blocks the verdict. The single exception is a case explicitly
+**rejected** during review: the engineer decided it shouldn't be tested, so it
+isn't held against the story.
+
+`summary.json` records these in a `notPassingP0P1` field (each entry an `id`
+plus its `result`, e.g. `skipped` or `not_run`), the console prints a
+`WARNING: N P0/P1 case(s) never passed` line, and the HTML report's red banner
+lists them under "P0/P1 never passed" alongside the outright failures — so
+"nothing ran" is impossible to mistake for "nothing broke."
 
 This mapping lives in `qa-artifacts/test-cases.schema.json` and is enforced
 in the wording of the skill (Stage 1) and in `scripts/generate-report.ts`
@@ -201,7 +255,15 @@ Because `generate-report.ts` exits non-zero when the verdict is `NOT READY`,
 you can gate on it directly:
 
 ```bash
-npm run verify && npm test && npm run report:generate
+npm run verify && npm test && npm run report:generate -- --all
+```
+
+`--all` builds one report per story and exits non-zero if *any* story isn't
+ready — the right shape for a full-regression gate. To gate on only the story
+you're actually shipping, scope both halves instead:
+
+```bash
+npm run verify && npm test -- --story CAR-17366 && npm run report:generate -- --story CAR-17366
 ```
 
 in a pre-push git hook, or as a CI job step, failing the pipeline the same
@@ -222,7 +284,7 @@ browsers per run with `QA_BROWSERS` (comma-separated):
 
 ```bash
 npm run install:browsers:all                                  # once: adds webkit + firefox
-QA_BROWSERS=chromium,webkit,mobile-chrome npm test
+QA_BROWSERS=chromium,webkit,mobile-chrome npm test -- --story CAR-17366
 ```
 
 Supported values: `chromium` (always on), `webkit`, `firefox`, `mobile-chrome`,
@@ -234,7 +296,10 @@ triples run time and surfaces browser-specific flakiness.
 
 Functional tests check behavior, not appearance. Opt into screenshot snapshots
 per spec with `await expect(page).toHaveScreenshot('name.png')`, then refresh
-baselines after an intentional UI change with `npm run test:update-snapshots`.
+baselines after an intentional UI change with
+`npm run test:update-snapshots -- --story <storyId>`. Baselines live inside the
+story's own folder, at
+`tests/generated/<storyId>/__screenshots__/<spec>/<name>-<project>.png`.
 Full guide, including how to commit baselines for CI in your own fork:
 [docs/VISUAL-REGRESSION.md](docs/VISUAL-REGRESSION.md).
 
@@ -264,31 +329,64 @@ docs/VISUAL-REGRESSION.md           ← screenshot snapshot guide
 qa.config.json                      ← per-clone config (app path, baseURL, login) — gitignored, made by `npm run init`
 qa.config.example.json              ← template for the above (ships)
 qa.config.schema.json               ← JSON Schema / editor validation for qa.config.json (ships)
-playwright.config.ts                ← local runner config (reads qa.config.json; QA_BROWSERS matrix; snapshot baselines)
+playwright.config.ts                ← local runner config (reads qa.config.json + QA_STORY; QA_BROWSERS matrix; snapshot baselines)
 package.json                        ← scripts: init, doctor, test, test:update-snapshots, report:generate, ...
 scripts/init.ts                     ← `npm run init`: interactive setup (writes qa.config.json + .env)
 scripts/doctor.ts                   ← `npm run doctor`: re-runnable environment health check
 scripts/config.ts                   ← single source of truth for reading qa.config.json (used by config + scripts)
-scripts/generate-report.ts          ← merges results + every story's test plan → summary.json + report.html
+scripts/story-paths.ts              ← single source of truth for every per-story path; validates storyIds are safe folder names
+scripts/run-tests.ts                ← `npm test`: turns `--story X` into QA_STORY, forwards other flags to playwright
+scripts/generate-report.ts          ← one story's results + its test plan → that story's summary.json + report.html
 scripts/review-test-plan.ts         ← Stage 1.5: engineer approves/rejects one story's test plan
 scripts/test-plan-store.ts          ← shared load/save/discover for per-story test-plan files
-scripts/fetch-jira-story.ts         ← pulls a Jira ticket live into inputs/<KEY>.md (see "Connecting to Jira")
-qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2 (shared by every story's file)
-qa-artifacts/<storyId>-test-plan.json ← Stage 1 output, one file per story (examples included)
-qa-artifacts/playwright-results.json← Stage 3 output (Playwright's raw JSON reporter -- machine input, don't read directly)
-qa-artifacts/summary.json           ← Stage 4 output: clean, flat, story-grouped -- the file to actually read
-qa-artifacts/report.html            ← Stage 4 output: the same data as a browsable page
-tests/generated/*.spec.ts           ← Stage 2 output (example included)
+scripts/fetch-jira-story.ts         ← pulls a Jira ticket live into inputs/<KEY>/<KEY>.md (see "Connecting to Jira")
+scripts/migrate-to-story-folders.ts ← one-time flat → per-story migration (see "Migrating an existing flat checkout")
+qa-artifacts/test-cases.schema.json ← contract between Stage 1 and Stage 2 (shared by every story's plan)
+qa-artifacts/<storyId>/test-plan.json          ← Stage 1 output, one per story
+qa-artifacts/<storyId>/playwright-results.json ← Stage 3 output (Playwright's raw JSON reporter -- machine input, don't read directly)
+qa-artifacts/<storyId>/summary.json            ← Stage 4 output: clean, flat -- the file to actually read
+qa-artifacts/<storyId>/report.html             ← Stage 4 output: the same data as a browsable page
+tests/generated/<storyId>/<storyId>-<slug>.spec.ts ← Stage 2 output, one folder per story
 tests/support/fixtures.ts           ← every spec imports test/expect from here (adds test:watch's overlay)
 tests/support/app-notes.example.md  ← template copied to tests/support/<app>/app-notes.md on first run
-tests/support/<app>/                ← gitignored per-app helpers + notes (built up per target app)
+tests/support/<app>/                ← gitignored per-app helpers + notes (per APP, not per story — shared across its stories)
 tests/setup/auth.setup.ts.example   ← copy to auth.setup.ts to enable storageState reuse
 tests/support/README.md             ← convention for shared field/listing helpers
+inputs/<storyId>/                   ← that story's ticket .md + PRD + optional Postman/test-data
 inputs/*.example.md                 ← example ticket + PRD
 inputs/postman-collection.example.json ← example collection shape (auth, seed data, enums)
 inputs/test-data.example.json       ← example seed data / test accounts (env:VAR_NAME secrets)
-playwright-report/                  ← Playwright's own trace/screenshot viewer
+playwright-report/<storyId>/        ← Playwright's own trace/screenshot viewer (story-scoped run)
+test-results/<storyId>/             ← failure artifacts: traces, screenshots, videos (story-scoped run)
 ```
+
+A story-scoped run nests its own Playwright output too, so
+`playwright-report/<storyId>/` and `test-results/<storyId>/` never mix two
+stories' traces. A bare `npm test` (no `--story`) writes to the un-nested
+`playwright-report/` and `test-results/` instead, since it covers everything.
+
+## Migrating an existing flat checkout
+
+If your clone predates per-story folders — flat `qa-artifacts/<storyId>-test-plan.json`,
+`inputs/<KEY>.md`, and `tests/generated/<slug>.spec.ts` — there's a one-time
+migration:
+
+```bash
+npx tsx scripts/migrate-to-story-folders.ts --dry-run   # print the moves, change nothing
+npx tsx scripts/migrate-to-story-folders.ts             # do it
+```
+
+It moves each story's plan, inputs, and specs into their folders, rewrites the
+`specFile` paths inside every moved test plan so Stage 4's plan/results join
+keeps working, and fixes the moved specs' `../support/` imports to
+`../../support/` (without that they'd fail to resolve their helpers at
+collection time). Files it can't attribute to a single story — a PRD covering
+several tickets, a spec with no storyId prefix — are left where they are and
+listed at the end for you to place by hand, since guessing would be worse than
+saying so. The old merged `summary.json` / `report.html` /
+`playwright-results.json` are deleted, because they describe a mix of stories
+and can't be split retroactively; per-story versions appear on the next run.
+Verify with `npm run review -- --list`.
 
 ## Auth + shared helpers (pulled in from the CMS-focused iteration of this loop)
 
@@ -303,4 +401,7 @@ playwright-report/                  ← Playwright's own trace/screenshot viewer
   first need, not shipped up front). Only generic scaffolding (`fixtures.ts`,
   `app-notes.example.md`) ships in `tests/support/` itself, so this stays a
   reusable tool template rather than tied to one team's app. See
-  `tests/support/README.md`.
+  `tests/support/README.md`. Note this is the one thing *not* nested per story:
+  helpers are deliberately shared across a given app's stories, so specs reach
+  them two levels up — `import { test, expect } from '../../support/fixtures'`
+  and `../../support/<app>/listing-helpers`.

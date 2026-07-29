@@ -15,9 +15,13 @@ where this loop is designed to be the primary safety net:
 - **Functional correctness of described behavior** — does the feature in the
   ticket actually do what the acceptance criteria say, end to end, in a real
   browser.
-- **Regression on existing flows** — each reviewed `<storyId>-test-plan.json`
-  is a durable manifest of "what we've verified"; re-running the suite catches
-  a later change that breaks a previously-working flow.
+- **Regression on existing flows** — each reviewed
+  `qa-artifacts/<storyId>/test-plan.json` is a durable manifest of "what we've
+  verified"; re-running the suite catches a later change that breaks a
+  previously-working flow. Note that this is the case where you *want* the
+  un-scoped `npm test` (no `--story`), which runs every story's specs — the
+  per-story scoping that makes day-to-day work cheap is the opposite of what a
+  regression pass needs.
 - **State/branch coverage the PRD often omits** — empty/loading/error states,
   validation rules, conditional rendering by role/permission, boundary values.
   Stage 1 reads the real component code specifically to find these.
@@ -26,8 +30,14 @@ where this loop is designed to be the primary safety net:
 - **Data round-trips** — a value entered in a form persists, appears in a
   listing, survives a reload.
 
-For these, the `READY FOR QA` verdict is meaningful: all P0/P1 cases were
-reviewed by a human and pass in a real browser.
+For these, the `READY FOR QA` verdict is meaningful: every P0/P1 case was
+reviewed by a human and was *observed passing* in a real browser. That second
+half is deliberately strict — a case that was skipped, or whose spec was never
+generated, or that sat in a run interrupted before reaching it, blocks the
+verdict exactly like a failure would (see `notPassingP0P1` in the story's
+`summary.json`). The only P0/P1 cases the verdict ignores are ones a human
+explicitly rejected at the review gate. So `READY FOR QA` never means "nothing
+failed" — it means "the things that matter were checked, and they worked."
 
 ## What it does NOT replace (needs a human, or other tooling)
 
