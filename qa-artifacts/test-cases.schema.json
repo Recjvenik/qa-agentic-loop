@@ -30,6 +30,12 @@
         "enum": ["P0", "P1", "P2"],
         "description": "P0 = critical path / data loss / auth / payment. P1 = core feature flow. P2 = cosmetic or rare edge case."
       },
+      "testType": {
+        "type": "string",
+        "enum": ["positive", "negative", "data-integrity", "api-contract", "accessibility", "regression"],
+        "default": "positive",
+        "description": "What dimension of coverage this case represents. positive/negative = functional happy-path/invalid-input. data-integrity = CMS save verified against the actual public-facing page. api-contract = direct endpoint assertion via Playwright's request fixture, independent of the UI. accessibility = automated axe-core scan of a primary screen. regression = an adjacent, previously-working flow that shares code with this change."
+      },
       "steps": {
         "type": "array",
         "items": { "type": "string" },

@@ -24,6 +24,11 @@
           "type": "string",
           "description": "URL the app's dev server runs at (Playwright baseURL). Overridable at runtime via QA_BASE_URL.",
           "format": "uri"
+        },
+        "publicBaseURL": {
+          "type": "string",
+          "description": "URL of the public-facing site the CMS publishes to, if different from baseURL (e.g. admin at cms.example.com, content renders at www.example.com). Required for data-integrity test cases; omit if the app has no separate public surface.",
+          "format": "uri"
         }
       }
     },

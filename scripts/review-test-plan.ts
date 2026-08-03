@@ -8,9 +8,9 @@
  * lets them:
  *
  *   - approve it as-is
- *   - edit it (title, priority, expected result, or individual steps —
- *     add / remove / change one step without rewriting the whole case),
- *     then decide
+ *   - edit it (title, priority, testType, expected result, or individual
+ *     steps — add / remove / change one step without rewriting the whole
+ *     case), then decide
  *   - mark it "needs changes" for the agent to revise (with a note)
  *   - reject it outright
  *   - skip it for now
@@ -37,7 +37,7 @@ import { ROOT, discoverStoryIds, resolveStoryId, testPlanPath } from './story-pa
 
 function printCase(tc: TestCase) {
   console.log('');
-  console.log(`  ${tc.id}  [${tc.priority}]  ${tc.title}`);
+  console.log(`  ${tc.id}  [${tc.priority}]  [${tc.testType || 'positive'}]  ${tc.title}`);
   console.log(`    story:    ${tc.storyId}`);
   console.log(`    source:   ${tc.source}`);
   console.log(`    steps:`);
@@ -68,7 +68,8 @@ function printStatusTable(cases: TestCase[], storyId?: string) {
     console.log(`  === ${story} (${storyCases.length} case(s)) ===`);
     for (const c of storyCases) {
       const status = c.reviewStatus || 'pending_review';
-      console.log(`  ${c.id.padEnd(width)}  ${(c.priority || '').padEnd(3)}  ${status.padEnd(14)}  ${c.title}`);
+      const testType = c.testType || 'positive';
+      console.log(`  ${c.id.padEnd(width)}  ${(c.priority || '').padEnd(3)}  ${testType.padEnd(14)}  ${status.padEnd(14)}  ${c.title}`);
     }
   }
   console.log('');
@@ -120,6 +121,8 @@ async function editSteps(rl: readline.Interface, tc: TestCase) {
   }
 }
 
+const TEST_TYPES = ['positive', 'negative', 'data-integrity', 'api-contract', 'accessibility', 'regression'];
+
 async function editCase(rl: readline.Interface, tc: TestCase) {
   let editing = true;
   while (editing) {
@@ -129,9 +132,10 @@ async function editCase(rl: readline.Interface, tc: TestCase) {
     console.log(`  [3] Steps:`);
     tc.steps.forEach((s, i) => console.log(`        ${i + 1}. ${s}`));
     console.log(`  [4] Expected: ${tc.expected}`);
-    console.log(`  [5] Done editing`);
+    console.log(`  [5] Type:     ${tc.testType || 'positive'}`);
+    console.log(`  [6] Done editing`);
 
-    const choice = (await ask(rl, '  Edit which field? [1-5]: ')).trim();
+    const choice = (await ask(rl, '  Edit which field? [1-6]: ')).trim();
 
     if (choice === '1') {
       const val = (await ask(rl, `  New title (blank = keep "${tc.title}"): `)).trim();
@@ -148,7 +152,12 @@ async function editCase(rl: readline.Interface, tc: TestCase) {
       const val = (await ask(rl, `  New expected result (blank = keep current): `)).trim();
       if (val) tc.expected = val;
       (tc as any)._edited = true;
-    } else if (choice === '5' || choice === '') {
+    } else if (choice === '5') {
+      const val = (await ask(rl, `  New type (${TEST_TYPES.join('/')}) (blank = keep ${tc.testType || 'positive'}): `)).trim().toLowerCase();
+      if (TEST_TYPES.includes(val)) tc.testType = val as TestCase['testType'];
+      else if (val) console.log(`  (not a valid type, ignored -- must be one of: ${TEST_TYPES.join(', ')})`);
+      (tc as any)._edited = true;
+    } else if (choice === '6' || choice === '') {
       editing = false;
     } else {
       console.log('  (not recognized)');

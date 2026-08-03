@@ -5,10 +5,11 @@ description: >
   frontend feature/story, verify a PR before it goes to QA, or asks things like
   "test this ticket", "run qa-loop for JIRA-XXXX", "generate e2e tests from this
   PRD", or "check this is ready for QA". Drives a local, agentic testing loop:
-  plan tests from ticket+PRD+code -> engineer reviews and approves the plan ->
-  write Playwright specs, dry-running each one in isolation as it's written ->
-  run the full suite locally -> produce a severity-triaged report. Everything
-  runs on disk in this repo; no external test-cloud dependency.
+  plan tests from ticket+PRD+code across positive/negative, data-integrity,
+  API-contract, and accessibility angles -> engineer reviews and approves the
+  plan -> write Playwright specs, dry-running each one in isolation as it's
+  written -> run the full suite locally -> produce a severity-triaged report.
+  Everything runs on disk in this repo; no external test-cloud dependency.
 ---
 
 # QA Loop Skill
@@ -20,6 +21,13 @@ the time an engineer opens a PR / hands work to QA, the behavior described in
 the ticket has already been exercised end-to-end, and any failures have
 already been triaged by severity — ideally fixed — before a human tester
 ever sees them.
+
+This loop does not stop at "does the UI do what the ticket says." A CMS save
+that reports success but never reaches the public page it's meant to feed is
+still a shipped bug; an endpoint that 500s is still a shipped bug even if the
+UI happens to swallow the error. So every story's coverage should be
+considered across the taxonomy below, not just the obvious UI happy path —
+see "Test type taxonomy" after the inputs section.
 
 Run the stages below **in order**. Do not skip a stage, and in particular
 **do not skip Stage 1.5 or Stage 2.5** — both are hard stops, not
@@ -69,15 +77,75 @@ not one).
 Before anything else, read `qa.config.json` (created by `npm run init`; if it's
 absent, the tool falls back to defaults — `../my-app`, `http://localhost:3000`,
 `/login`). It tells you, per clone:
-- `app.path` — where the app's source code lives (read components from here)
+- `app.path` — where the app's source code lives (read components from here).
+  Always a local git clone; the agent reads it from disk, it never fetches
+  source from GitHub over the network, and never switches branches on its
+  own — it reads whatever branch/commit is already checked out at that path,
+  as-is. If the checked-out branch might not match what's deployed at
+  `baseURL`, that's on whoever manages the clone to keep in sync; ask the
+  user rather than assuming if it matters for a given story.
 - `app.name` — the slug for this app's support folder, `tests/support/<name>/`
-- `app.baseURL` — the dev-server URL tests run against
+- `app.baseURL` — the dev-server/admin URL tests run against for CMS/UI flows
+- `app.publicBaseURL` — the URL of the **public-facing** site the CMS
+  publishes to, if different from `app.baseURL` (e.g. the admin lives at
+  `cms.example.com` but content renders at `www.example.com`). Required for
+  any data-integrity case (see taxonomy below); if a story needs one and this
+  is unset, ask the user rather than guessing a URL.
 - `auth.*` — login page path, credential env-var names, and (if the engineer
   filled them in) the login form's field labels / submit text / success signal
 
 Prefer these values over anything hardcoded or guessed. If a needed value is
 missing (e.g. `app.path` empty), ask the user or suggest they run
 `npm run init`, rather than assuming one app's convention.
+
+## Test type taxonomy — cover all of these, not just the happy path
+
+For every story, actively decide which of these apply — don't default to only
+"does the described flow work." Tag each case's `testType` in the test plan
+accordingly (see Stage 1 step 6). Not every story needs all six; a
+copy-only change may only warrant positive/negative, while a new save flow
+into a public page warrants all of them.
+
+1. **Positive (functional)** — the described behavior works as specified,
+   happy-path inputs, normal conditions.
+2. **Negative** — invalid input, missing required fields, unauthorized
+   access, boundary/off-by-one values, and anything the ticket implies
+   *shouldn't* be allowed. A feature with no negative cases is under-tested
+   almost by definition.
+3. **Data integrity (CMS → public page)** — if the story saves data that is
+   later rendered on a public-facing page (not just re-displayed inside the
+   CMS itself), add a case that saves via the CMS, then loads the actual
+   public page (`app.publicBaseURL`) and asserts the saved value/content
+   appears there correctly. "The CMS showed a success toast" is not the same
+   claim as "the public page is correct" — treat them as two separate
+   assertions, because they can and do diverge (caching, serialization
+   differences, template bugs, a field that saves but was never wired into
+   the public template).
+4. **API/backend contract** — for stories that add or change an endpoint,
+   add at least one case that calls it directly via Playwright's `request`
+   fixture (or the Postman collection) and asserts status code and response
+   shape, independent of any UI. This exists because a broken endpoint often
+   surfaces in the UI only as a vague timeout or spinner — a direct contract
+   check pinpoints it immediately instead of via a confusing UI failure (see
+   the CAR-18711 case where a UI dry-run eventually traced back to a backend
+   500 that a direct API call would have caught in one request).
+5. **Accessibility** — for each *primary* screen a story adds or materially
+   changes (not every interaction state), run an automated a11y scan
+   (axe-core) and assert no new critical/serious violations. Keep this to a
+   small, representative set of screens per story — this is a baseline
+   safety net, not a substitute for a real accessibility audit.
+6. **Regression** — an adjacent, previously-working flow that shares code
+   with this change still behaves correctly (e.g. switching a shared
+   dropdown back to its old value, per CAR-18711 TC-016).
+
+Explicitly out of scope for this loop (call this out in the final report if
+the user asks for it, rather than attempting a partial version): performance/
+load testing (needs separate tooling — Lighthouse CI, k6 — outside
+Playwright's e2e model), and full manual security review. Cross-browser/
+responsive coverage and SEO/meta assertions are also not automatically
+generated by default — mention them as a possible follow-up scope if the
+story is public-facing and visually significant, but don't add them unless
+asked, since they multiply run time and assertion surface per story.
 
 ## Inputs you need before starting
 
@@ -185,7 +253,16 @@ between stories, which is why they sit outside the per-story folders.
    whichever entity the ticket is actually about, and thin smoke tests
    (create → appears in listing → edit → delete) to the others, unless told
    otherwise.
-6. Write `qa-artifacts/<storyId>/test-plan.json` — one file per story, not a
+6. **Walk the test type taxonomy explicitly** (see above) rather than only
+   writing positive-path cases: for this story, does a save reach a public
+   page (→ add a data-integrity case, and while reading source in step 3,
+   locate the actual public route/template that renders the saved data, not
+   just the CMS's own confirmation view)? Does it touch a new/changed
+   endpoint (→ add an API-contract case)? Does it add/materially change a
+   primary screen (→ add one accessibility case for that screen)? Does it
+   share code with an existing flow (→ add a regression case)? If a category
+   genuinely doesn't apply, that's fine — just don't skip the question.
+7. Write `qa-artifacts/<storyId>/test-plan.json` — one file per story, not a
    shared file across stories — conforming to
    `qa-artifacts/test-cases.schema.json`. Each test case must have:
    - a clear `title` and `steps` a human could follow without the code open
@@ -208,11 +285,15 @@ between stories, which is why they sit outside the per-story folders.
    - a stable `id` (e.g. `TC-001`) — reuse existing ids from a prior run of
      this file if the same behavior already has one, so history stays
      traceable across runs.
+   - a `testType` of `positive` / `negative` / `data-integrity` /
+     `api-contract` / `accessibility` / `regression` (see the taxonomy
+     above). Most stories will be mostly `positive`/`negative` with a handful
+     of the others — that's expected, not a shortfall.
    - `reviewStatus: "pending_review"` for every new or changed case. Never
      set this to `approved` yourself — that decision belongs to the
      engineer in Stage 1.5, not to you.
-7. Print a short summary table (id, title, priority) to the user before
-   moving on. If the list looks too large (>15 cases) for a single story,
+8. Print a short summary table (id, title, priority, testType) to the user
+   before moving on. If the list looks too large (>15 cases) for a single story,
    say so and ask whether to proceed with all or just P0/P1.
 
 ## Stage 1.5 — Human Review Gate (blocking — do not skip)
@@ -233,12 +314,15 @@ spec, and fixing it after Stage 4 costs a false "READY FOR QA".
    tell you to proceed (e.g. "looks good, go ahead" / "I approved them,
    continue").
 3. `npm run review -- --story <storyId>` lets the engineer, per case: approve
-   as-is, **edit** (title, priority, expected result, or a single step —
-   add/remove/change one step without rewriting the whole case) and then
-   decide, mark "needs changes" with a note for you to act on, or reject
-   outright. This means a case can come back *partially* accepted — e.g. 4 of
-   5 steps kept, one corrected — not just a binary approve/reject on the
-   whole thing.
+   as-is, **edit** (title, priority, testType, expected result, or a single
+   step — add/remove/change one step without rewriting the whole case) and
+   then decide, mark "needs changes" with a note for you to act on, or
+   reject outright. This means a case can come back *partially* accepted —
+   e.g. 4 of 5 steps kept, one corrected — not just a binary approve/reject
+   on the whole thing. `testType` is shown and editable specifically so a
+   mistagged case (e.g. something that's really a regression check tagged
+   `positive`) gets caught here, before it silently skews the testType
+   breakdown in Stage 4's report.
 4. If the user asks you to run the review yourself or to "just approve
    them", decline that specific ask — explain that the review step exists
    precisely so a human, not the agent that wrote the plan, checks it. You
@@ -335,6 +419,86 @@ For each entry in `qa-artifacts/<storyId>/test-plan.json` with
    Stage 2.5 dry-run wastes a full Playwright run figuring out what should
    have been a compiler error.
 
+### Asserting on network calls — applies to EVERY story, not just `api-contract` cases
+
+This is a standing requirement across all stories, not a CAR-18711-specific
+pattern: whenever a test case's expected behavior hinges on a specific
+backend call firing — a save, a filtered refetch, a delete — and the spec is
+already using `page.waitForResponse` / `page.on('request')` to synchronize
+on it (see Stage 2 step 7 and the persistence/selection examples already in
+this codebase), go past just the URL and status code and also capture:
+
+- **Request payload**: `request.postDataJSON()` (falls back to
+  `request.postData()` for non-JSON bodies) — assert the correct fields and
+  values were actually sent, not just that *a* request fired. This is what
+  would catch a bug like "the UI shows the right thing but silently sends
+  the wrong payload shape" (e.g. CAR-18711's `buildSavePayload` alias gap —
+  the UI looked fine, only the outgoing POST body was wrong).
+- **Request headers**: `request.headers()` — when the case cares about auth
+  (a token/cookie actually being sent), content type, or any other
+  header-gated backend behavior.
+- **Response status and body**: `response.status()`/`response.ok()` (already
+  standard practice here) plus `response.json()`/`response.headers()` when
+  the case's expected result depends on response shape or a response header
+  (e.g. a redirect Location, a cache-control directive relevant to a
+  data-integrity case).
+
+Do **not** apply this reflexively to every request a page happens to make —
+only where the test case's own `expected` field specifically depends on what
+was sent or received. Asserting payload shape on a request nobody cares
+about is brittle over-specification (any harmless backend field reorder
+breaks an unrelated test) and adds noise without adding real coverage. Use
+judgment the same way as any other assertion: assert on what the case is
+actually about.
+
+### Writing `api-contract` cases
+
+Don't drive a browser for these — use Playwright's `request` fixture (from
+the same `../../support/fixtures` import, it ships a request context
+alongside `page`) to call the endpoint directly and assert on the HTTP
+response: status code, response headers, and response body shape/required
+fields (use the Postman collection's example response as the shape to check
+against, if one exists), and — for POST/PUT/PATCH endpoints — the outgoing
+request payload the case sends, since you're constructing it directly. Put
+these in `tests/generated/<storyId>/<storyId>-api.spec.ts`. Keep one
+`api-helpers.ts` per app in `tests/support/<app>/` for shared request setup
+(base URL, auth headers/cookies) the same way `field-helpers.ts` is
+shared — build it the first time a story needs it.
+
+### Writing `data-integrity` cases
+
+Require `app.publicBaseURL` to be set (see Configuration) — if it isn't and
+this story needs one, stop and ask the user rather than guessing a public
+URL. The case should: perform the save (via UI or API per step 7 above),
+then `page.goto` the actual public page the saved record renders on, and
+assert the saved value is visible there — not just that the CMS's own
+listing/detail view reflects it. If the public page needs time to reflect a
+just-written save (cache, CDN, async indexing), check the app's actual
+invalidation behavior in code before assuming an immediate read is safe;
+don't paper over a real propagation delay with an arbitrary retry loop
+without understanding why it's needed.
+
+### Writing `accessibility` cases
+
+Use `@axe-core/playwright`'s `AxeBuilder` (add it as a devDependency —
+`npm install -D @axe-core/playwright` — if not already present; check
+`package.json` first). One case per primary screen the story adds or
+materially changes, not per interaction state:
+
+```ts
+import AxeBuilder from '@axe-core/playwright';
+// ...
+const results = await new AxeBuilder({ page }).analyze();
+expect(results.violations.filter(v => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+```
+
+Only fail on `critical`/`serious` impact by default — `moderate`/`minor`
+findings are worth noting in the case's failure message or the final report
+as follow-up items, but shouldn't block a READY FOR QA verdict on their own
+unless the ticket is itself an accessibility fix. If a violation is a known,
+accepted issue predating this story (not introduced by it), say so in the
+report rather than silently widening the assertion to hide it.
+
 ## Stage 2.5 — Dry-run each spec (do not batch this)
 
 **Goal:** catch a locator/race/timing bug against 1 test, in isolation, while
@@ -396,12 +560,18 @@ full-suite run where every fix means a full re-run to see if it worked.
    (Playwright's own verbose, ANSI-coded JSON reporter output — not meant to be
    read directly) with `qa-artifacts/<storyId>/test-plan.json` and produces two
    human-facing files beside them:
-   - `qa-artifacts/<storyId>/summary.json` — flat, one small object per
-     test case (id, title, priority, review status, result, duration, and
-     — only on failure — a short plain-text error plus screenshot/trace
-     paths). Read this one, not `playwright-results.json`.
-   - `qa-artifacts/<storyId>/report.html` — the same data as a browsable page
-     with a `READY FOR QA` / `NOT READY` verdict banner.
+   - `qa-artifacts/<storyId>/summary.json` — flat, one small object per test
+     case (id, title, priority, testType, expected result, review status,
+     result, duration, and — only on failure — a short plain-text error plus
+     screenshot/trace paths), plus top-level `totals`, `summaryByPriority`,
+     and `summaryByTestType` breakdowns. Read this one, not
+     `playwright-results.json`.
+   - `qa-artifacts/<storyId>/report.html` — the same data as a browsable page:
+     a `READY FOR QA` / `NOT READY` verdict banner, an at-a-glance pass/fail
+     overview strip, breakdowns by priority and by testType, and one row per
+     case (compact by default — title, status, duration — with steps,
+     expected result, source citation, full error, and artifact links behind
+     a "details" toggle so a large failing suite stays scannable).
 
    The verdict covers **this story only**. `--all` builds one report per story
    if you want every story's verdict at once. Note that a P0/P1 case only
@@ -424,9 +594,22 @@ full-suite run where every fix means a full re-run to see if it worked.
    f. If you're not confident in the root cause, leave it as an open failure
       — do not guess a fix on a P0 without flagging it clearly to the user.
 3. Regenerate the report after any fixes so it reflects final state.
-4. End with a clear verdict, printed to the user:
+4. Both `summary.json` (`summaryByTestType`) and `report.html` (a "By test
+   type" table next to "By priority") already break results down by
+   `testType` — read that instead of recomputing it, and echo it in your
+   summary to the user, e.g. "positive: 6/6, negative: 3/4, data-integrity:
+   1/1, api-contract: 1/1, accessibility: 1/1". If a dimension you expected
+   for this story (per the taxonomy) is entirely absent from that breakdown,
+   call it out explicitly — a missing row means no case of that type was
+   ever written, which is different from one that ran and passed.
+5. End with a clear verdict, printed to the user:
    - `READY FOR QA` — all P0/P1 tests pass (P2 failures noted separately).
    - `NOT READY` — list the still-failing P0/P1 test ids and one-line reasons.
+
+A `critical`/`serious` accessibility violation or a failing `api-contract`
+case is graded by the case's own `priority` field like any other case — it
+does not get a separate pass/fail track. Tag it P0/P1 at Stage 1 if it's
+serious enough to actually block shipping.
 
 Never mark something "READY FOR QA" if any P0 test is failing, even if the
 user seems in a hurry — say so plainly and let them make the call to

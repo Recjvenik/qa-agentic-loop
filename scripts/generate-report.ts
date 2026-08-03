@@ -197,12 +197,25 @@ function reportStory(storyId: string, open: boolean): boolean {
     P1: { pass: 0, fail: 0, other: 0 },
     P2: { pass: 0, fail: 0, other: 0 },
   };
+  // Same pass/fail/other split, grouped by testType instead of priority --
+  // makes it obvious at a glance whether a whole coverage dimension (e.g. no
+  // accessibility case ran at all) was skipped for this story, not just
+  // whether P0/P1 passed.
+  const summaryByTestType: Record<string, { pass: number; fail: number; other: number }> = {};
   for (const r of rows) {
     const bucket = summary[r.priority] || (summary[r.priority] = { pass: 0, fail: 0, other: 0 });
     const status = r.playwright ? r.playwright.status : 'not_run';
-    if (status === 'passed') bucket.pass += 1;
-    else if (status === 'failed' || status === 'timedOut') bucket.fail += 1;
+    const isPass = status === 'passed';
+    const isFail = status === 'failed' || status === 'timedOut';
+    if (isPass) bucket.pass += 1;
+    else if (isFail) bucket.fail += 1;
     else bucket.other += 1;
+
+    const ttKey = r.testType || 'positive';
+    const ttBucket = summaryByTestType[ttKey] || (summaryByTestType[ttKey] = { pass: 0, fail: 0, other: 0 });
+    if (isPass) ttBucket.pass += 1;
+    else if (isFail) ttBucket.fail += 1;
+    else ttBucket.other += 1;
   }
 
   const p0Failing = rows.filter(
@@ -246,13 +259,13 @@ function reportStory(storyId: string, open: boolean): boolean {
   ensureDir(artifactsDir(storyId));
 
   const summaryJson = buildSummary({
-    storyId, rowsByStory, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating, notPassing,
+    storyId, rowsByStory, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, notPassing,
     ranForSeconds: typeof results.stats?.duration === 'number' ? Math.round(results.stats.duration / 100) / 10 : undefined,
   });
   fs.writeFileSync(outSummary, JSON.stringify(summaryJson, null, 2) + '\n', 'utf8');
   console.log(`Summary written to ${path.relative(ROOT, outSummary)}`);
 
-  const html = renderHtml({ storyId, rowsByStory, unmatched, summary, readyForQa, p0Failing, p1Failing, unreviewedGating, neverPassed });
+  const html = renderHtml({ storyId, rowsByStory, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, neverPassed });
   fs.writeFileSync(outReport, html, 'utf8');
   console.log(`Report written to ${path.relative(ROOT, outReport)}`);
 
@@ -322,13 +335,23 @@ interface SummaryCase {
   id: string;
   title: string;
   priority: string;
+  testType: string;
   reviewStatus: string;
   result: string;
+  expected: string;
   durationSeconds?: number;
   retries?: number;
   error?: string;
   screenshot?: string;
   trace?: string;
+}
+
+// First non-empty line only -- Playwright error messages are often a full
+// multi-line assertion diff; the first line ("expect(x).toBe(y)" /
+// "Timeout waiting for...") is what tells a reader what broke at a glance.
+// The full text is still kept in `error` for anyone who needs it.
+function errorHeadline(error: string): string {
+  return error.split('\n').map((l) => l.trim()).find((l) => l.length > 0) || error.trim();
 }
 
 function toSummaryCase(r: ReportRow): SummaryCase {
@@ -337,8 +360,10 @@ function toSummaryCase(r: ReportRow): SummaryCase {
     id: r.id,
     title: r.title,
     priority: r.priority,
+    testType: r.testType || 'positive',
     reviewStatus: r.reviewStatus || 'pending_review',
     result: pw ? pw.status : 'not_run',
+    expected: r.expected,
   };
   if (pw) {
     out.durationSeconds = Math.round(pw.durationMs / 100) / 10;
@@ -360,6 +385,7 @@ function buildSummary({
   rowsByStory,
   unmatched,
   summary,
+  summaryByTestType,
   readyForQa,
   p0Failing,
   p1Failing,
@@ -371,6 +397,7 @@ function buildSummary({
   rowsByStory: Map<string, ReportRow[]>;
   unmatched: FlatTest[];
   summary: Record<string, { pass: number; fail: number; other: number }>;
+  summaryByTestType: Record<string, { pass: number; fail: number; other: number }>;
   readyForQa: boolean;
   p0Failing: ReportRow[];
   p1Failing: ReportRow[];
@@ -379,15 +406,26 @@ function buildSummary({
   ranForSeconds?: number;
 }) {
   const stories: Record<string, SummaryCase[]> = {};
+  let totalPass = 0, totalFail = 0, totalOther = 0;
   for (const [storyId, rows] of rowsByStory) {
     stories[storyId] = rows.map(toSummaryCase);
   }
+  for (const bucket of Object.values(summary)) {
+    totalPass += bucket.pass;
+    totalFail += bucket.fail;
+    totalOther += bucket.other;
+  }
+  const totalCases = totalPass + totalFail + totalOther;
   return {
     storyId,
     generatedAt: new Date().toISOString(),
     ranForSeconds,
     verdict: readyForQa ? 'READY FOR QA' : 'NOT READY FOR QA',
+    // Total counts up front -- "1 passed / 14 failed / 1 skipped" at a glance,
+    // instead of having to add up the per-priority table yourself.
+    totals: { cases: totalCases, pass: totalPass, fail: totalFail, other: totalOther },
     summaryByPriority: summary,
+    summaryByTestType,
     failingP0: p0Failing.map((r) => r.id),
     failingP1: p1Failing.map((r) => r.id),
     unreviewedP0P1: unreviewedGating.map((r) => r.id),
@@ -395,7 +433,10 @@ function buildSummary({
     // the full set gating the verdict, not just the outright failures.
     notPassingP0P1: notPassing.map((r) => ({ id: r.id, result: r.playwright?.status ?? 'not_run' })),
     stories,
-    unmatchedTests: unmatched.map((t) => ({ title: t.title, status: t.status, file: t.file })),
+    // Omitted entirely (not just an empty array) when there's nothing to
+    // report -- an empty "unmatchedTests: []" key in every summary.json is
+    // noise for the common case where every test title matched a TC-id.
+    ...(unmatched.length ? { unmatchedTests: unmatched.map((t) => ({ title: t.title, status: t.status, file: t.file })) } : {}),
   };
 }
 
@@ -418,6 +459,26 @@ function priorityBadge(priority: string): string {
   return `<span style="background:${color};color:#fff;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;">${priority}</span>`;
 }
 
+const TEST_TYPE_LABELS: Record<string, string> = {
+  positive: 'Positive',
+  negative: 'Negative',
+  'data-integrity': 'Data integrity',
+  'api-contract': 'API contract',
+  accessibility: 'Accessibility',
+  regression: 'Regression',
+};
+
+function testTypeBadge(testType?: string): string {
+  const key = testType || 'positive';
+  const label = TEST_TYPE_LABELS[key] || key;
+  return `<span style="border:1px solid #d0d7de;color:#57606a;padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600;white-space:nowrap;">${esc(label)}</span>`;
+}
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 function reviewBadge(reviewStatus?: string): string {
   const status = reviewStatus || 'pending_review';
   const map: Record<string, [string, string]> = {
@@ -435,30 +496,66 @@ function esc(s: unknown): string {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
+// Compact by default (id, type, priority, title, status, duration, a
+// one-line failure reason) with everything else -- steps, expected result,
+// source citation, full error text, attachment links, review notes -- tucked
+// behind a native <details> toggle. A passing suite should read as a short,
+// scannable list; a failing one should let you drill into exactly the case
+// you care about without every row's full traceback pushed in your face at
+// once.
 function renderCaseRows(rows: ReportRow[], storyId: string): string {
   return rows
     .map((r) => {
-      const status = r.playwright ? r.playwright.status : 'not_run';
-      const errorBlock = r.playwright && r.playwright.error
-        ? `<pre style="white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:6px;font-size:12px;">${esc(r.playwright.error)}</pre>`
+      const pw = r.playwright;
+      const status = pw ? pw.status : 'not_run';
+      const duration = pw && pw.durationMs ? formatDuration(pw.durationMs) : '—';
+      const headline = pw && pw.error ? esc(errorHeadline(pw.error)) : '';
+
+      const stepsList = r.steps && r.steps.length
+        ? `<ol style="margin:4px 0 0 18px;padding:0;">${r.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>`
         : '';
-      const attachments = r.playwright && r.playwright.attachments && r.playwright.attachments.length
-        ? `<div style="font-size:12px;color:#57606a;">Artifacts: ${r.playwright.attachments.map((a) => esc(a.name)).join(', ')} (see ${esc(relHtmlReportDir(storyId))}/ for trace/screenshots)</div>`
+      const fullError = pw && pw.error
+        ? `<div style="margin-top:8px;"><strong style="font-size:12px;">Error</strong><pre style="white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:6px;font-size:12px;margin:4px 0 0;">${esc(pw.error)}</pre></div>`
+        : '';
+      const retriesNote = pw && pw.retries
+        ? `<div style="font-size:12px;color:#57606a;margin-top:4px;">Retried ${pw.retries} time${pw.retries > 1 ? 's' : ''} before this result.</div>`
+        : '';
+      const attachmentLinks = pw && pw.attachments && pw.attachments.length
+        ? `<div style="font-size:12px;margin-top:8px;">Artifacts: ${pw.attachments
+            .map((a) => `<a href="${esc(path.relative(path.dirname(reportPath(storyId)), a.path))}" target="_blank">${esc(a.name)}</a>`)
+            .join(', ')}</div>`
         : '';
       const reviewNote = r.reviewNotes
-        ? `<div style="font-size:12px;color:#57606a;">review note: ${esc(r.reviewNotes)}</div>`
+        ? `<div style="font-size:12px;color:#57606a;margin-top:8px;">Review note: ${esc(r.reviewNotes)}</div>`
         : '';
+
+      const details = `
+        <details>
+          <summary style="cursor:pointer;font-size:12px;color:#0969da;">details</summary>
+          <div style="margin-top:8px;font-size:13px;">
+            <div><strong style="font-size:12px;">Expected</strong><div>${esc(r.expected)}</div></div>
+            ${stepsList ? `<div style="margin-top:8px;"><strong style="font-size:12px;">Steps</strong>${stepsList}</div>` : ''}
+            <div style="margin-top:8px;font-size:12px;color:#57606a;">Source: ${esc(r.source)}</div>
+            ${reviewNote}
+            ${fullError}
+            ${retriesNote}
+            ${attachmentLinks}
+          </div>
+        </details>`;
+
       return `
       <tr>
         <td>${esc(r.id)}</td>
+        <td>${testTypeBadge(r.testType)}</td>
         <td>${priorityBadge(r.priority)}</td>
         <td>
           <div style="font-weight:600;">${esc(r.title)}</div>
-          <div style="font-size:12px;color:#57606a;">source: ${esc(r.source)}</div>
+          ${headline ? `<div style="font-size:12px;color:#cf222e;margin-top:2px;">${headline}</div>` : ''}
+          ${details}
         </td>
-        <td>${reviewBadge(r.reviewStatus)}${reviewNote}</td>
+        <td>${reviewBadge(r.reviewStatus)}</td>
         <td>${statusBadge(status)}</td>
-        <td>${errorBlock}${attachments}</td>
+        <td style="white-space:nowrap;color:#57606a;font-size:12px;">${duration}</td>
       </tr>`;
     })
     .join('\n');
@@ -469,6 +566,7 @@ function renderHtml({
   rowsByStory,
   unmatched,
   summary,
+  summaryByTestType,
   readyForQa,
   p0Failing,
   p1Failing,
@@ -479,6 +577,7 @@ function renderHtml({
   rowsByStory: Map<string, ReportRow[]>;
   unmatched: FlatTest[];
   summary: Record<string, { pass: number; fail: number; other: number }>;
+  summaryByTestType: Record<string, { pass: number; fail: number; other: number }>;
   readyForQa: boolean;
   p0Failing: ReportRow[];
   p1Failing: ReportRow[];
@@ -487,10 +586,45 @@ function renderHtml({
 }): string {
   const generatedAt = new Date().toISOString();
 
+  let totalPass = 0, totalFail = 0, totalOther = 0;
+  for (const s of Object.values(summary)) { totalPass += s.pass; totalFail += s.fail; totalOther += s.other; }
+  const totalCases = totalPass + totalFail + totalOther;
+  const passPct = totalCases ? Math.round((totalPass / totalCases) * 100) : 0;
+
+  // One-line "1 passed / 14 failed / 1 skipped" strip plus a proportional bar
+  // -- the thing a reader wants in the first second, before any table.
+  const overviewStrip = `
+  <div style="display:flex;align-items:center;gap:16px;margin:12px 0 24px;">
+    <div style="font-size:13px;color:#57606a;white-space:nowrap;">
+      <strong style="color:#1a7f37;">${totalPass} passed</strong> ·
+      <strong style="color:#cf222e;">${totalFail} failed</strong> ·
+      <strong style="color:#9a6700;">${totalOther} other</strong>
+      &nbsp;(${totalCases} total, ${passPct}% passing)
+    </div>
+    <div style="flex:1;height:8px;border-radius:4px;overflow:hidden;background:#eaeef2;display:flex;">
+      ${totalPass ? `<div style="width:${(totalPass / totalCases) * 100}%;background:#1a7f37;"></div>` : ''}
+      ${totalFail ? `<div style="width:${(totalFail / totalCases) * 100}%;background:#cf222e;"></div>` : ''}
+      ${totalOther ? `<div style="width:${(totalOther / totalCases) * 100}%;background:#9a6700;"></div>` : ''}
+    </div>
+  </div>`;
+
   const summaryTable = ['P0', 'P1', 'P2']
     .map((p) => {
       const s = summary[p] || { pass: 0, fail: 0, other: 0 };
       return `<tr><td>${priorityBadge(p)}</td><td>${s.pass}</td><td>${s.fail}</td><td>${s.other}</td></tr>`;
+    })
+    .join('\n');
+
+  // Only lists testTypes that actually appear for this story -- an empty
+  // "0/0/0" row for a dimension nobody wrote a case for is noise, not signal.
+  // A dimension worth flagging (e.g. "no accessibility case exists yet") is
+  // better raised in prose in the final report than as a zeroed table row.
+  const testTypeOrder = ['positive', 'negative', 'data-integrity', 'api-contract', 'accessibility', 'regression'];
+  const testTypeTable = testTypeOrder
+    .filter((tt) => summaryByTestType[tt])
+    .map((tt) => {
+      const s = summaryByTestType[tt];
+      return `<tr><td>${testTypeBadge(tt)}</td><td>${s.pass}</td><td>${s.fail}</td><td>${s.other}</td></tr>`;
     })
     .join('\n');
 
@@ -501,8 +635,8 @@ function renderHtml({
       ([sectionStoryId, rows]) => `
   <h3>${esc(sectionStoryId)}</h3>
   <table>
-    <thead><tr><th>ID</th><th>Priority</th><th>Description</th><th>Review</th><th>Status</th><th>Details</th></tr></thead>
-    <tbody>${renderCaseRows(rows, sectionStoryId) || '<tr><td colspan="6">No test cases found.</td></tr>'}</tbody>
+    <thead><tr><th>ID</th><th>Type</th><th>Priority</th><th>Case</th><th>Review</th><th>Status</th><th>Duration</th></tr></thead>
+    <tbody>${renderCaseRows(rows, sectionStoryId) || '<tr><td colspan="7">No test cases found.</td></tr>'}</tbody>
   </table>`
     )
     .join('\n');
@@ -542,12 +676,24 @@ function renderHtml({
   <div class="meta">Generated ${esc(generatedAt)}</div>
 
   ${verdictBanner}
+  ${overviewStrip}
 
-  <h2>Summary by priority</h2>
-  <table>
-    <thead><tr><th>Priority</th><th>Pass</th><th>Fail</th><th>Other</th></tr></thead>
-    <tbody>${summaryTable}</tbody>
-  </table>
+  <div style="display:flex;gap:32px;flex-wrap:wrap;">
+    <div style="flex:1;min-width:220px;">
+      <h2>By priority</h2>
+      <table>
+        <thead><tr><th>Priority</th><th>Pass</th><th>Fail</th><th>Other</th></tr></thead>
+        <tbody>${summaryTable}</tbody>
+      </table>
+    </div>
+    <div style="flex:1;min-width:260px;">
+      <h2>By test type</h2>
+      <table>
+        <thead><tr><th>Type</th><th>Pass</th><th>Fail</th><th>Other</th></tr></thead>
+        <tbody>${testTypeTable}</tbody>
+      </table>
+    </div>
+  </div>
 
   <h2>Test cases by story</h2>
   ${storySections}
