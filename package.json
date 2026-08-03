@@ -4,7 +4,6 @@
   "private": true,
   "description": "Local agentic QA loop: generate tests from code + Jira story + PRD, run e2e with Playwright, produce a triaged report.",
   "scripts": {
-    "init": "tsx scripts/init.ts",
     "doctor": "tsx scripts/doctor.ts",
     "test": "tsx scripts/run-tests.ts",
     "test:headed": "tsx scripts/run-tests.ts --headed",

@@ -1,11 +1,10 @@
 /**
  * scripts/checks.ts
  *
- * Environment health checks shared by `npm run init` (final validation step)
- * and `npm run doctor` (standalone, re-runnable). Each check returns a plain
- * result so both callers can render the same green/red checklist -- the whole
- * point is to fail loudly at setup time instead of at first test run, which is
- * where new users otherwise give up.
+ * Environment health checks used by `npm run doctor`. Each check returns a
+ * plain result so the checklist renders consistently -- the whole point is
+ * to fail loudly at setup time instead of at first test run, which is where
+ * new users otherwise give up.
  */
 
 import fs from 'fs';
@@ -45,7 +44,7 @@ export async function runChecks(): Promise<CheckResult[]> {
       : {
           label: 'qa.config.json',
           level: 'warn',
-          detail: 'not found -- running on defaults; run "npm run init" to configure',
+          detail: 'not found -- running on defaults; copy qa.config.example.json and edit it',
         }
   );
 

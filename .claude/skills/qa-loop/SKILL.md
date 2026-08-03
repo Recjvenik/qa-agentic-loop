@@ -74,9 +74,10 @@ not one).
 
 ## Configuration: qa.config.json
 
-Before anything else, read `qa.config.json` (created by `npm run init`; if it's
-absent, the tool falls back to defaults — `../my-app`, `http://localhost:3000`,
-`/login`). It tells you, per clone:
+Before anything else, read `qa.config.json` (copied from
+`qa.config.example.json` and hand-edited per clone; if it's absent, the tool
+falls back to defaults — `../my-app`, `http://localhost:3000`, `/login`). It
+tells you, per clone:
 - `app.path` — where the app's source code lives (read components from here).
   Always a local git clone; the agent reads it from disk, it never fetches
   source from GitHub over the network, and never switches branches on its
@@ -95,8 +96,8 @@ absent, the tool falls back to defaults — `../my-app`, `http://localhost:3000`
   filled them in) the login form's field labels / submit text / success signal
 
 Prefer these values over anything hardcoded or guessed. If a needed value is
-missing (e.g. `app.path` empty), ask the user or suggest they run
-`npm run init`, rather than assuming one app's convention.
+missing (e.g. `app.path` empty), ask the user or suggest they edit
+`qa.config.json`, rather than assuming one app's convention.
 
 ## Test type taxonomy — cover all of these, not just the happy path
 

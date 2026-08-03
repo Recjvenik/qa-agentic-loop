@@ -2,10 +2,10 @@
 /**
  * scripts/doctor.ts  --  `npm run doctor`
  *
- * Re-runnable environment health check. Prints the same green/red checklist
- * `npm run init` ends with, without asking any questions -- run it any time
- * something isn't working to see, at a glance, what's missing (browsers not
- * installed, app server not running, credentials absent, wrong baseURL, ...).
+ * Re-runnable environment health check. Prints a green/red checklist --
+ * run it any time something isn't working to see, at a glance, what's
+ * missing (browsers not installed, app server not running, credentials
+ * absent, wrong baseURL, ...).
  *
  * Exits non-zero if any check is at 'fail' level, so it can gate a pre-run
  * script or CI step.
@@ -22,7 +22,7 @@ async function main() {
     console.log('All required checks passed.\n');
     process.exit(0);
   }
-  console.log('One or more checks failed (see ✗ above). Fix them, or run "npm run init" to reconfigure.\n');
+  console.log('One or more checks failed (see ✗ above). Fix them in qa.config.json / .env and re-run.\n');
   process.exit(1);
 }
 

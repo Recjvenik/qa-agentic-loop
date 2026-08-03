@@ -82,17 +82,17 @@ repo is plumbing: config, schema, and the report generator.
 ```bash
 npm install
 npm run install:browsers   # installs Playwright's Chromium
-npm run init               # interactive: writes qa.config.json + .env for you
+cp qa.config.example.json qa.config.json   # then edit: app path, baseURL, login
 ```
 
-`npm run init` asks where your app lives, its dev-server URL, login details,
-and (optionally) Jira credentials, writes `qa.config.json` and `.env` (both
-gitignored), then runs a health check so anything missing surfaces now rather
-than at first test run. Re-run it any time to change answers, or run
-`npm run doctor` to re-check the environment without the questions.
+Edit `qa.config.json` with where your app lives, its dev-server URL, and
+(optionally) login details, and create a `.env` (gitignored) with your
+credentials (and, optionally, Jira credentials). Then run `npm run doctor`
+to re-check the environment and surface anything missing now rather than at
+first test run. See [SETUP.md](docs/SETUP.md) for the full walkthrough.
 
 Start your app's dev server separately (e.g. `npm run dev` in your app repo).
-The URL you gave `init` is stored as `qa.config.json`'s `baseURL` (default
+The URL you set is stored as `qa.config.json`'s `baseURL` (default
 `http://localhost:3000`); a one-off `QA_BASE_URL=... npm test` still overrides
 it.
 
@@ -326,12 +326,11 @@ docs/SETUP.md                       ← first-time setup walkthrough
 docs/ARCHITECTURE.md                ← how it's built, for contributors
 docs/LIMITS.md                      ← what QA this does / doesn't replace
 docs/VISUAL-REGRESSION.md           ← screenshot snapshot guide
-qa.config.json                      ← per-clone config (app path, baseURL, login) — gitignored, made by `npm run init`
+qa.config.json                      ← per-clone config (app path, baseURL, login) — gitignored, copy qa.config.example.json and edit by hand
 qa.config.example.json              ← template for the above (ships)
 qa.config.schema.json               ← JSON Schema / editor validation for qa.config.json (ships)
 playwright.config.ts                ← local runner config (reads qa.config.json + QA_STORY; QA_BROWSERS matrix; snapshot baselines)
-package.json                        ← scripts: init, doctor, test, test:update-snapshots, report:generate, ...
-scripts/init.ts                     ← `npm run init`: interactive setup (writes qa.config.json + .env)
+package.json                        ← scripts: doctor, test, test:update-snapshots, report:generate, ...
 scripts/doctor.ts                   ← `npm run doctor`: re-runnable environment health check
 scripts/config.ts                   ← single source of truth for reading qa.config.json (used by config + scripts)
 scripts/story-paths.ts              ← single source of truth for every per-story path; validates storyIds are safe folder names

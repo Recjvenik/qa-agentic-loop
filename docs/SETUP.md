@@ -104,16 +104,10 @@ npm run install:browsers
 
 ---
 
-## Step 4 — Configure it (the wizard does the rest)
+## Step 4 — Configure it
 
-Run:
-
-```bash
-npm run init
-```
-
-This asks you a handful of questions and writes two files for you — no
-hand-editing required:
+Two files tell this tool about the app you're testing — you write both by
+hand, there's no wizard.
 
 - **`qa.config.json`** — where the app you're testing lives, its dev-server
   URL, and (optionally) its login form details. Local to your machine; git
@@ -121,45 +115,136 @@ hand-editing required:
 - **`.env`** — your secret credentials (app login, and optionally Jira). Also
   gitignored — these never get committed or shared.
 
-It asks about:
-
-1. **The app under test** — the path to its source code (e.g.
-   `../my-app`) and the URL its dev server runs at (default
-   `http://localhost:3000`).
-2. **Login** — whether the app needs a login, and its credentials. You can let
-   the agent detect the login form's fields for you (recommended), or type them
-   in. Credentials go into `.env` (as `APP_QA_USERNAME` / `APP_QA_PASSWORD`),
-   never into `qa.config.json`.
-3. **Jira** *(optional)* — enable it to fetch tickets live by key. You'll need
-   a Jira API token (see below); if you skip Jira, you can still paste ticket
-   text in manually.
-
-When it finishes, it runs a **health check** and prints a green/red checklist,
-then gives you the exact first command to run. Re-run `npm run init` any time to
-change answers, or `npm run doctor` to re-check your environment without the
-questions.
-
-### Getting a Jira API token (only if you enable Jira)
+### Getting a Jira API token (only if you're using Jira)
 
 `JIRA_API_TOKEN` is **not** your Jira password — it's a separate access code:
 
 1. Go to **https://id.atlassian.com/manage-profile/security/api-tokens**
    (log in with the account you use for Jira).
 2. Click **"Create API token"**, give it any label (e.g. `qa-agentic-loop`).
-3. Copy the code immediately — it's only shown once — and paste it when the
-   wizard asks, or into `.env` as `JIRA_API_TOKEN`.
+3. Copy the code immediately — it's only shown once — and paste it into
+   `.env` as `JIRA_API_TOKEN` (see step 2 below).
 
 > Prefer a read-only token if your org offers scoped tokens — this only ever
-> needs read access to fetch a ticket.
+> needs read access to fetch a ticket. If you don't use Jira, you can skip
+> this and paste ticket text into a file manually instead (see
+> [Testing one specific Jira story](#testing-one-specific-jira-story-end-to-end)
+> below).
 
-### Manual fallback
+### Writing the config files
 
-If you'd rather not use the wizard, copy `qa.config.example.json` to
-`qa.config.json` and edit it, and create a `.env` with `APP_QA_USERNAME` /
-`APP_QA_PASSWORD` (and the three `JIRA_*` vars if using Jira). The old
-`CMS_QA_USERNAME` / `CMS_QA_PASSWORD` names still work for backward
-compatibility. A one-off `QA_BASE_URL=http://localhost:5000 npm test -- --story CAR-12345`
-overrides the configured URL for a single run.
+1. Copy the example config and edit it:
+
+   ```bash
+   cp qa.config.example.json qa.config.json
+   ```
+
+   ```json
+   {
+     "$schema": "./qa.config.schema.json",
+     "app": {
+       "name": "cnext-frontend-cms",
+       "path": "../cnext-frontend-cms",
+       "baseURL": "https://www.careers360.de"
+     },
+     "auth": {
+       "enabled": true,
+       "loginPath": "/cms/login",
+       "usernameEnv": "CMS_QA_USERNAME",
+       "passwordEnv": "CMS_QA_PASSWORD"
+     },
+     "jira": {
+       "enabled": false
+     }
+   }
+   ```
+
+   - `app.path` — where the app's source code lives, relative to this repo.
+   - `app.baseURL` — the URL its dev server (or a live environment) responds on.
+   - `auth` — set `enabled: false` and delete the other `auth` fields if the
+     app doesn't need a login.
+
+2. Create a `.env` file (gitignored — never commit this) with your
+   credentials:
+
+   ```
+   CMS_QA_USERNAME=your-username
+   CMS_QA_PASSWORD=your-password
+   JIRA_BASE_URL=
+   JIRA_EMAIL=
+   JIRA_API_TOKEN=
+   ```
+
+   (The old `APP_QA_USERNAME` / `APP_QA_PASSWORD` names also work — use
+   whichever names you pointed `auth.usernameEnv` / `auth.passwordEnv` at.)
+   Leave the `JIRA_*` lines blank if you're not using Jira.
+
+3. Check it all wired up correctly:
+
+   ```bash
+   npm run doctor
+   ```
+
+   Prints a green/red checklist of the most common setup problems.
+
+A one-off `QA_BASE_URL=http://localhost:5000 npm test -- --story CAR-12345`
+overrides the configured URL for a single run without touching the file.
+
+---
+
+## Testing one specific Jira story, end to end
+
+Once setup is done, here's the full flow for taking a single ticket from
+"just a Jira key" to a triaged test report. Swap `CAR-12345` for your
+ticket's key and the app path for wherever your app lives.
+
+1. **Make sure Jira credentials are filled in `.env`** — `JIRA_BASE_URL`,
+   `JIRA_EMAIL`, `JIRA_API_TOKEN` (see [above](#getting-a-jira-api-token-only-if-youre-using-jira)
+   if you need to generate a token). This is required for step 2 even if
+   `jira.enabled` is `false` in `qa.config.json` — that flag doesn't gate
+   this fetch script, it's only read elsewhere.
+
+2. **Fetch the ticket:**
+
+   ```bash
+   npm run fetch:jira -- CAR-12345
+   ```
+
+   This writes it to `inputs/CAR-12345/CAR-12345.md`. If you have a PRD,
+   Postman collection, or `test-data.json` for this story, drop them into
+   that same `inputs/CAR-12345/` folder now — Stage 1 only reads that folder
+   for this ticket. (No Jira access? Skip this step and write/paste the
+   ticket text into that file yourself.)
+
+3. **Start the app you're testing** (its own dev server, at the URL in
+   `qa.config.json`).
+
+4. **Run the loop:**
+
+   ```bash
+   claude "run qa-loop for CAR-12345 against the app in ../cnext-frontend-cms"
+   ```
+
+   It writes a test plan and stops for your review.
+
+5. **Review and approve the plan:**
+
+   ```bash
+   npm run review -- --story CAR-12345
+   ```
+
+6. **Run the tests:**
+
+   ```bash
+   npm test -- --story CAR-12345
+   ```
+
+7. **Generate and open the report:**
+
+   ```bash
+   npm run report:generate -- --story CAR-12345
+   npm run report:open -- --story CAR-12345
+   ```
 
 ---
 
@@ -168,7 +253,7 @@ overrides the configured URL for a single run.
 This tool doesn't test itself — it tests a *separate* web application. Start
 that app's dev server the normal way your team runs it (usually `npm run dev`
 or `npm start` inside *that* project's folder — ask your team if unsure), at
-the URL you gave the wizard.
+the URL you set in `qa.config.json`.
 
 Then confirm everything is wired up:
 
