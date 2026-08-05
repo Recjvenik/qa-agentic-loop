@@ -2,16 +2,13 @@
  * scripts/test-plan-store.ts
  *
  * Each story's test plan lives inside that story's own folder,
- * qa-artifacts/<storyId>/test-plan.json -- not a flat
- * qa-artifacts/<storyId>-test-plan.json, and definitely not one shared file
- * holding every story at once. The folder is the unit of isolation: a story's
- * plan, its run results, its summary and its report all sit together under
- * qa-artifacts/<storyId>/, so generating or running one story never sweeps in
- * another's files. See scripts/story-paths.ts for the full layout.
+ * qa-artifacts/<storyId>/test-plan.json. The folder is the unit of isolation:
+ * a story's plan, results, summary and report sit together, so generating or
+ * running one story never sweeps in another's files. See
+ * scripts/story-paths.ts for the full layout.
  *
  * All cases in a given file share that file's storyId; validateTestCases
- * (schema shape + per-story id/specFile uniqueness) still runs on load and
- * save.
+ * (schema shape + per-story id/specFile uniqueness) runs on load and save.
  */
 
 import fs from 'fs';

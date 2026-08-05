@@ -74,8 +74,10 @@ P0/P1 case isn't *observed passing* — see [Severity model](#severity-model).
 
 The full instructions for each stage live in
 [`.claude/skills/qa-loop/SKILL.md`](.claude/skills/qa-loop/SKILL.md) — that
-file is what Claude Code actually reads and follows. Everything else in this
-repo is plumbing: config, schema, and the report generator.
+file is what the agent actually reads and follows (see [AGENTS.md](AGENTS.md)
+for driving it with something other than Claude Code). Everything else in this
+repo is plumbing: config, schema, and the report generator — plain TypeScript
+with no AI involved.
 
 ## Setup
 
@@ -96,7 +98,7 @@ The URL you set is stored as `qa.config.json`'s `baseURL` (default
 `http://localhost:3000`); a one-off `QA_BASE_URL=... npm test` still overrides
 it.
 
-## Running the loop with Claude Code
+## Running the loop with a coding agent
 
 From this repo, with your frontend dev server already running:
 
@@ -111,10 +113,20 @@ give a ticket key and skip the manual export entirely:
 claude "run qa-loop for CAR-17366 against the app in ../my-react-app"
 ```
 
-Claude Code will pick up the `qa-loop` skill automatically (skills are
-auto-discovered from `.claude/skills/`), generate the test plan, then **stop
-and wait for you** — it will not write any test code until you've reviewed
-the plan:
+Claude Code picks up the `qa-loop` skill automatically (skills are
+auto-discovered from `.claude/skills/`). The instructions themselves are plain
+Markdown, so **other agent CLIs work too** — they just need the file named
+explicitly, since they won't auto-discover it:
+
+```
+Read .claude/skills/qa-loop/SKILL.md and follow it for CAR-17366 against the app in ../my-react-app
+```
+
+See [AGENTS.md](AGENTS.md) for using a different agent, including the
+`QA_AGENT_CMD` override for the non-interactive `npm run qa:plan` script.
+
+Either way, the agent generates the test plan, then **stops and waits for
+you** — it will not write any test code until you've reviewed the plan:
 
 ```bash
 npm run review -- --story CAR-17366           # walk through that story's cases interactively
@@ -321,6 +333,7 @@ single verdict across frontend + backend — is sketched in
 
 ```
 .claude/skills/qa-loop/SKILL.md     ← the agent's instructions (the real "brain")
+AGENTS.md                           ← how to drive the loop with a non-Claude agent CLI
 .github/workflows/qa-loop.yml       ← CI: typecheck+lint on PRs; opt-in e2e verdict gate
 docs/SETUP.md                       ← first-time setup walkthrough
 docs/ARCHITECTURE.md                ← how it's built, for contributors

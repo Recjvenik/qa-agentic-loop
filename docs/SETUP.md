@@ -225,7 +225,9 @@ ticket's key and the app path for wherever your app lives.
    claude "run qa-loop for CAR-12345 against the app in ../cnext-frontend-cms"
    ```
 
-   It writes a test plan and stops for your review.
+   It writes a test plan and stops for your review. (Using a different agent
+   CLI? See [AGENTS.md](../AGENTS.md) — the instructions are plain Markdown
+   and work with any agent, it just needs the file named explicitly.)
 
 5. **Review and approve the plan:**
 
@@ -275,6 +277,11 @@ claude "run qa-loop for CAR-12345 against the app in ../your-app-folder"
 It'll generate a test plan and then stop and ask you to review it with
 `npm run review -- --story CAR-12345` — that's your cue that it worked. From
 there, day-to-day usage is in the [README](../README.md).
+
+> **Don't have Claude Code?** The loop's instructions are plain Markdown, so
+> other agent CLIs can drive it — see [AGENTS.md](../AGENTS.md). And if you
+> only need to *run* an already-generated suite, you need no agent at all:
+> `npm test -- --story CAR-12345` is plain Playwright.
 
 ### One thing worth knowing up front: everything is per-story
 

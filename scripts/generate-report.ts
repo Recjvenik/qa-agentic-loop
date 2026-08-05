@@ -16,17 +16,15 @@
  *   - qa-artifacts/<storyId>/report.html -- the same data as a browsable page
  *     with a READY FOR QA / NOT READY verdict banner.
  *
- * Everything is scoped to ONE story. Previously this merged every story's
- * plan against one shared results file, so a run for story B reported story
- * A's cases too (as "not_run", dragging the verdict down) -- the report now
- * only ever describes the story it was asked about.
+ * Everything is scoped to ONE story -- the report only ever describes the
+ * story it was asked about.
  *
  * Matching strategy: each generated Playwright test title is expected to
  * contain the test-case id, e.g. "TC-004: shows inline error for empty
- * shipping address". We extract the leading TC-xxx token to join the two
- * files. Ids only need to be unique within a story, and we only ever load one
- * story here, so no cross-story disambiguation is needed. Tests without a
- * recognizable id are still reported, under "Unmatched tests".
+ * shipping address". The leading TC-xxx token joins the two files. Ids are
+ * unique within a story and only one story is ever loaded, so no cross-story
+ * disambiguation is needed. Tests without a recognizable id are still
+ * reported, under "Unmatched tests".
  *
  * Usage:
  *   npm run report:generate -- --story CAR-17312
@@ -60,6 +58,13 @@ const TC_ID_RE = /\b(TC-\d{3,})\b/;
 // and the HTML report's error text are plain, readable strings.
 function stripAnsi(s: string): string {
   return s.replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+// What counts as a failing run, in one place -- the verdict, the per-priority
+// buckets and the failing-id lists all have to agree on this, and they used to
+// each spell it out separately.
+function isFailure(status: string | undefined): boolean {
+  return status === 'failed' || status === 'timedOut';
 }
 
 interface FlatTest {
@@ -158,21 +163,14 @@ function reportStory(storyId: string, open: boolean): boolean {
 
   // Only one story is loaded, and ids are unique within a story, so a plain
   // id -> case map is enough -- no cross-story specFile disambiguation.
-  const casesById = new Map<string, TestCase>();
-  for (const tc of cases) {
-    casesById.set(tc.id, tc);
-  }
-
-  function resolveCase(matchedId: string): TestCase | undefined {
-    return casesById.get(matchedId);
-  }
+  const casesById = new Map(cases.map((tc) => [tc.id, tc]));
 
   const rows: ReportRow[] = [];
   const unmatched: FlatTest[] = [];
 
   for (const t of flatTests) {
     const match = t.title.match(TC_ID_RE);
-    const tc = match ? resolveCase(match[1]) : undefined;
+    const tc = match ? casesById.get(match[1]) : undefined;
     if (tc) {
       rows.push({ ...tc, testTitle: t.title, playwright: t });
     } else {
@@ -180,9 +178,11 @@ function reportStory(storyId: string, open: boolean): boolean {
     }
   }
 
-  const executedKeys = new Set(rows.map((r) => `${r.storyId}::${r.id}`));
+  // Ids are unique within a story and every case here belongs to this one
+  // (saveTestPlan enforces it), so the id alone identifies a case.
+  const executed = new Set(rows.map((r) => r.id));
   for (const tc of cases) {
-    if (!executedKeys.has(`${tc.storyId}::${tc.id}`)) {
+    if (!executed.has(tc.id)) {
       rows.push({ ...tc, testTitle: null, playwright: null });
     }
   }
@@ -206,7 +206,7 @@ function reportStory(storyId: string, open: boolean): boolean {
     const bucket = summary[r.priority] || (summary[r.priority] = { pass: 0, fail: 0, other: 0 });
     const status = r.playwright ? r.playwright.status : 'not_run';
     const isPass = status === 'passed';
-    const isFail = status === 'failed' || status === 'timedOut';
+    const isFail = isFailure(status);
     if (isPass) bucket.pass += 1;
     else if (isFail) bucket.fail += 1;
     else bucket.other += 1;
@@ -218,12 +218,8 @@ function reportStory(storyId: string, open: boolean): boolean {
     else ttBucket.other += 1;
   }
 
-  const p0Failing = rows.filter(
-    (r) => r.priority === 'P0' && r.playwright && (r.playwright.status === 'failed' || r.playwright.status === 'timedOut')
-  );
-  const p1Failing = rows.filter(
-    (r) => r.priority === 'P1' && r.playwright && (r.playwright.status === 'failed' || r.playwright.status === 'timedOut')
-  );
+  const p0Failing = rows.filter((r) => r.priority === 'P0' && isFailure(r.playwright?.status));
+  const p1Failing = rows.filter((r) => r.priority === 'P1' && isFailure(r.playwright?.status));
   const unreviewedGating = unreviewed.filter((r) => r.priority === 'P0' || r.priority === 'P1');
 
   // A P0/P1 case that didn't actually PASS can't clear the gate, whether it
@@ -247,25 +243,18 @@ function reportStory(storyId: string, open: boolean): boolean {
 
   const readyForQa = notPassing.length === 0 && unreviewedGating.length === 0;
 
-  const rowsByStory = new Map<string, ReportRow[]>();
-  for (const r of rows) {
-    const arr = rowsByStory.get(r.storyId) || [];
-    arr.push(r);
-    rowsByStory.set(r.storyId, arr);
-  }
-
   const outSummary = summaryPath(storyId);
   const outReport = reportPath(storyId);
   ensureDir(artifactsDir(storyId));
 
   const summaryJson = buildSummary({
-    storyId, rowsByStory, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, notPassing,
+    storyId, rows, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, notPassing,
     ranForSeconds: typeof results.stats?.duration === 'number' ? Math.round(results.stats.duration / 100) / 10 : undefined,
   });
   fs.writeFileSync(outSummary, JSON.stringify(summaryJson, null, 2) + '\n', 'utf8');
   console.log(`Summary written to ${path.relative(ROOT, outSummary)}`);
 
-  const html = renderHtml({ storyId, rowsByStory, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, neverPassed });
+  const html = renderHtml({ storyId, rows, unmatched, summary, summaryByTestType, readyForQa, p0Failing, p1Failing, unreviewedGating, neverPassed });
   fs.writeFileSync(outReport, html, 'utf8');
   console.log(`Report written to ${path.relative(ROOT, outReport)}`);
 
@@ -313,7 +302,7 @@ function main() {
     const storyId = resolveStoryId(argv);
     if (!storyId) {
       console.error(
-        '--story <storyId> is required (each story has its own folder now, so there is no shared report to build).\n' +
+        '--story <storyId> is required -- each story has its own folder, so there is no shared report to build.\n' +
         `${knownStoriesHint()}\n` +
         'Or pass --all to build one report per story.'
       );
@@ -377,12 +366,27 @@ function toSummaryCase(r: ReportRow): SummaryCase {
   return out;
 }
 
+type Bucket = { pass: number; fail: number; other: number };
+
+// Totals across the per-priority buckets. Shared by summary.json and the HTML
+// overview strip, which previously each summed the same buckets themselves --
+// two copies of one calculation that had no way to stay in agreement.
+function countTotals(summary: Record<string, Bucket>) {
+  let pass = 0, fail = 0, other = 0;
+  for (const b of Object.values(summary)) {
+    pass += b.pass;
+    fail += b.fail;
+    other += b.other;
+  }
+  return { pass, fail, other, cases: pass + fail + other };
+}
+
 // The clean, flat, human-readable counterpart to playwright-results.json --
 // no nested suites, no ANSI codes, no per-retry duplication (just a final
 // result + a retry count), no internal Playwright config/worker metadata.
 function buildSummary({
   storyId,
-  rowsByStory,
+  rows,
   unmatched,
   summary,
   summaryByTestType,
@@ -394,7 +398,7 @@ function buildSummary({
   ranForSeconds,
 }: {
   storyId: string;
-  rowsByStory: Map<string, ReportRow[]>;
+  rows: ReportRow[];
   unmatched: FlatTest[];
   summary: Record<string, { pass: number; fail: number; other: number }>;
   summaryByTestType: Record<string, { pass: number; fail: number; other: number }>;
@@ -405,17 +409,7 @@ function buildSummary({
   notPassing: ReportRow[];
   ranForSeconds?: number;
 }) {
-  const stories: Record<string, SummaryCase[]> = {};
-  let totalPass = 0, totalFail = 0, totalOther = 0;
-  for (const [storyId, rows] of rowsByStory) {
-    stories[storyId] = rows.map(toSummaryCase);
-  }
-  for (const bucket of Object.values(summary)) {
-    totalPass += bucket.pass;
-    totalFail += bucket.fail;
-    totalOther += bucket.other;
-  }
-  const totalCases = totalPass + totalFail + totalOther;
+  const { pass: totalPass, fail: totalFail, other: totalOther, cases: totalCases } = countTotals(summary);
   return {
     storyId,
     generatedAt: new Date().toISOString(),
@@ -432,7 +426,9 @@ function buildSummary({
     // Every P0/P1 case not observed passing (failed, skipped, or never run) --
     // the full set gating the verdict, not just the outright failures.
     notPassingP0P1: notPassing.map((r) => ({ id: r.id, result: r.playwright?.status ?? 'not_run' })),
-    stories,
+    // Keyed by story even though a report only ever covers one -- the shape is
+    // part of summary.json's contract with anything reading it.
+    stories: { [storyId]: rows.map(toSummaryCase) },
     // Omitted entirely (not just an empty array) when there's nothing to
     // report -- an empty "unmatchedTests: []" key in every summary.json is
     // noise for the common case where every test title matched a TC-id.
@@ -440,22 +436,24 @@ function buildSummary({
   };
 }
 
+const STATUS_BADGES: Record<string, [string, string]> = {
+  passed: ['PASS', '#1a7f37'],
+  failed: ['FAIL', '#cf222e'],
+  timedOut: ['TIMEOUT', '#cf222e'],
+  skipped: ['SKIPPED', '#9a6700'],
+  not_run: ['NOT RUN', '#57606a'],
+  unknown: ['UNKNOWN', '#57606a'],
+};
+
 function statusBadge(status: string): string {
-  const map: Record<string, [string, string]> = {
-    passed: ['PASS', '#1a7f37'],
-    failed: ['FAIL', '#cf222e'],
-    timedOut: ['TIMEOUT', '#cf222e'],
-    skipped: ['SKIPPED', '#9a6700'],
-    not_run: ['NOT RUN', '#57606a'],
-    unknown: ['UNKNOWN', '#57606a'],
-  };
-  const [label, color] = map[status] || map.unknown;
+  const [label, color] = STATUS_BADGES[status] || STATUS_BADGES.unknown;
   return `<span style="background:${color};color:#fff;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;">${label}</span>`;
 }
 
+const PRIORITY_COLORS: Record<string, string> = { P0: '#cf222e', P1: '#bf8700', P2: '#57606a' };
+
 function priorityBadge(priority: string): string {
-  const map: Record<string, string> = { P0: '#cf222e', P1: '#bf8700', P2: '#57606a' };
-  const color = map[priority] || '#57606a';
+  const color = PRIORITY_COLORS[priority] || '#57606a';
   return `<span style="background:${color};color:#fff;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:700;">${priority}</span>`;
 }
 
@@ -479,21 +477,29 @@ function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+const REVIEW_BADGES: Record<string, [string, string]> = {
+  approved: ['approved', '#1a7f37'],
+  pending_review: ['pending review', '#9a6700'],
+  needs_changes: ['needs changes', '#bf3989'],
+  rejected: ['rejected', '#57606a'],
+};
+
 function reviewBadge(reviewStatus?: string): string {
   const status = reviewStatus || 'pending_review';
-  const map: Record<string, [string, string]> = {
-    approved: ['approved', '#1a7f37'],
-    pending_review: ['pending review', '#9a6700'],
-    needs_changes: ['needs changes', '#bf3989'],
-    rejected: ['rejected', '#57606a'],
-  };
-  const [label, color] = map[status] || map.pending_review;
+  const [label, color] = REVIEW_BADGES[status] || REVIEW_BADGES.pending_review;
   return `<span style="color:${color};font-size:12px;font-weight:600;">${label}</span>`;
 }
 
+// Hoisted: the replacer runs once per escaped character, and building this
+// map inside it allocated a fresh object every time -- thousands of them for
+// a report carrying multi-KB stack traces.
+const HTML_ESCAPES: Record<string, string> = {
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+};
+
 function esc(s: unknown): string {
   if (s == null) return '';
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+  return String(s).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
 
 // Compact by default (id, type, priority, title, status, duration, a
@@ -563,7 +569,7 @@ function renderCaseRows(rows: ReportRow[], storyId: string): string {
 
 function renderHtml({
   storyId,
-  rowsByStory,
+  rows,
   unmatched,
   summary,
   summaryByTestType,
@@ -574,10 +580,10 @@ function renderHtml({
   neverPassed,
 }: {
   storyId: string;
-  rowsByStory: Map<string, ReportRow[]>;
+  rows: ReportRow[];
   unmatched: FlatTest[];
-  summary: Record<string, { pass: number; fail: number; other: number }>;
-  summaryByTestType: Record<string, { pass: number; fail: number; other: number }>;
+  summary: Record<string, Bucket>;
+  summaryByTestType: Record<string, Bucket>;
   readyForQa: boolean;
   p0Failing: ReportRow[];
   p1Failing: ReportRow[];
@@ -586,9 +592,7 @@ function renderHtml({
 }): string {
   const generatedAt = new Date().toISOString();
 
-  let totalPass = 0, totalFail = 0, totalOther = 0;
-  for (const s of Object.values(summary)) { totalPass += s.pass; totalFail += s.fail; totalOther += s.other; }
-  const totalCases = totalPass + totalFail + totalOther;
+  const { pass: totalPass, fail: totalFail, other: totalOther, cases: totalCases } = countTotals(summary);
   const passPct = totalCases ? Math.round((totalPass / totalCases) * 100) : 0;
 
   // One-line "1 passed / 14 failed / 1 skipped" strip plus a proportional bar
@@ -628,18 +632,12 @@ function renderHtml({
     })
     .join('\n');
 
-  // rowsByStory only ever holds the one story this report is about, but it
-  // stays a map so the grouped rendering below needs no special-casing.
-  const storySections = [...rowsByStory.entries()]
-    .map(
-      ([sectionStoryId, rows]) => `
-  <h3>${esc(sectionStoryId)}</h3>
+  const storySections = `
+  <h3>${esc(storyId)}</h3>
   <table>
     <thead><tr><th>ID</th><th>Type</th><th>Priority</th><th>Case</th><th>Review</th><th>Status</th><th>Duration</th></tr></thead>
-    <tbody>${renderCaseRows(rows, sectionStoryId) || '<tr><td colspan="7">No test cases found.</td></tr>'}</tbody>
-  </table>`
-    )
-    .join('\n');
+    <tbody>${renderCaseRows(rows, storyId) || '<tr><td colspan="7">No test cases found.</td></tr>'}</tbody>
+  </table>`;
 
   const unmatchedRows = unmatched
     .map((t) => `<tr><td>${esc(t.title)}</td><td>${statusBadge(t.status)}</td><td>${esc(t.file)}</td></tr>`)

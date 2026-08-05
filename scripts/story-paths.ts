@@ -11,13 +11,8 @@
  *                                playwright-results.json
  *   tests/generated/<storyId>/   that story's Playwright specs
  *
- * Before this, all three were flat (inputs/CAR-123.md,
- * qa-artifacts/CAR-123-test-plan.json, tests/generated/CAR-123-foo.spec.ts),
- * which meant "read the inputs" pulled in every story's ticket at once,
- * report generation merged every story's plan, and a plain `npx playwright
- * test` ran every story's specs. Scoping by folder makes "just this story"
- * the cheap default: pass --story, or set QA_STORY, and every stage reads and
- * writes only that story's folder.
+ * Scoping by folder makes "just this story" the cheap default: pass --story,
+ * or set QA_STORY, and every stage reads and writes only that story's folder.
  *
  * Story ids are used directly as directory names, so they're validated here
  * (no separators, no traversal) rather than trusting CLI/env input.

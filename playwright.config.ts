@@ -18,10 +18,7 @@ const qaConfig = loadConfig();
 
 /**
  * Story scoping. Generated specs live in tests/generated/<storyId>/, so a run
- * can be limited to one story's suite by pointing testMatch at that folder --
- * this is what stops `npx playwright test` from running every story ever
- * generated (the old flat tests/generated/*.spec.ts layout had no way to say
- * "just this one").
+ * is limited to one story by pointing testMatch at that folder.
  *
  * QA_STORY is the channel (Playwright has no hook for a custom CLI flag), and
  * `npm test -- --story X` sets it via scripts/run-tests.ts. With QA_STORY
@@ -50,7 +47,7 @@ const storyGlob = storyId ? storySpecGlob(storyId) : undefined;
 /**
  * Local, agent-driven e2e config.
  * - baseURL points at your local frontend dev server.
- * - JSON reporter output feeds scripts/generate-report.js (severity-aware report).
+ * - JSON reporter output feeds scripts/generate-report.ts (severity-aware report).
  * - HTML reporter is Playwright's own trace/screenshot viewer, kept as a secondary artifact.
  * - screenshot/video/trace are captured only on failure to keep the failure bundle small
  *   but complete enough for an agent (or a human) to diagnose without re-running.

@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Write(tests/generated/**)",
+      "Edit(tests/generated/**)",
+      "Write(tests/support/**)",
+      "Edit(tests/support/**)",
+      "Write(tests/setup/**)",
+      "Edit(tests/setup/**)",
+      "Write(qa-artifacts/**)",
+      "Edit(qa-artifacts/**)",
+      "Write(inputs/**)",
+      "Edit(inputs/**)",
+      "Bash(npm run verify)",
+      "Bash(npm run typecheck)",
+      "Bash(npm run lint)",
+      "Bash(npm run doctor)",
+      "Bash(npm test *)",
+      "Bash(npm run fetch:jira *)",
+      "Bash(npm run report:generate *)",
+      "Bash(npx playwright test *)"
+    ]
+  }
+}

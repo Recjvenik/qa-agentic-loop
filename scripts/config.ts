@@ -1,23 +1,17 @@
 /**
  * scripts/config.ts
  *
- * Single source of truth for per-clone configuration. Everything that used to
- * be hardcoded to one CMS -- the app's dev-server URL, its login form
- * selectors, which env vars hold credentials -- now comes from here, read
- * from qa.config.json (gitignored, copied from qa.config.example.json and
- * edited by hand per clone).
+ * Single source of truth for per-clone configuration -- the app's dev-server
+ * URL, its login form selectors, which env vars hold credentials -- read from
+ * qa.config.json (gitignored, copied from qa.config.example.json and edited by
+ * hand per clone). Both playwright.config.ts and the scripts import from here.
  *
- * Design goals:
- *  - Zero-config still works: with no qa.config.json at all, defaults match
- *    the tool's original behavior (localhost:3000, /login, APP_QA_* creds),
- *    so a fresh clone runs the shipped example specs out of the box.
- *  - Runtime override preserved: QA_BASE_URL always wins over the file, same
- *    as before, for one-off `QA_BASE_URL=... npm test` runs.
- *  - Backward compatible: the old CMS_QA_USERNAME/PASSWORD env-var names are
- *    honored as a fallback so existing .env files don't break.
- *
- * Both playwright.config.ts and the scripts import from here, so there's one
- * place the config shape is defined and validated.
+ * Three behaviors worth knowing:
+ *  - Zero-config: with no qa.config.json, defaults (localhost:3000, /login,
+ *    APP_QA_* creds) let a fresh clone run the shipped example specs.
+ *  - QA_BASE_URL always wins over the file, for one-off runs.
+ *  - The legacy CMS_QA_USERNAME/PASSWORD names are honored as a fallback so
+ *    existing .env files keep working.
  */
 
 import fs from 'fs';
@@ -71,10 +65,6 @@ const DEFAULTS: QaConfig = {
 // True when a qa.config.json exists on disk (vs. running on pure defaults).
 export function configExists(): boolean {
   return fs.existsSync(CONFIG_PATH);
-}
-
-export function configPath(): string {
-  return CONFIG_PATH;
 }
 
 let cached: QaConfig | null = null;

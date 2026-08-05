@@ -7,8 +7,8 @@ description: >
   PRD", or "check this is ready for QA". Drives a local, agentic testing loop:
   plan tests from ticket+PRD+code across positive/negative, data-integrity,
   API-contract, and accessibility angles -> engineer reviews and approves the
-  plan -> write Playwright specs, dry-running each one in isolation as it's
-  written -> run the full suite locally -> produce a severity-triaged report.
+  plan -> write Playwright specs, validating the first in isolation before
+  batching the rest -> run the full suite locally -> severity-triaged report.
   Everything runs on disk in this repo; no external test-cloud dependency.
 ---
 
@@ -352,7 +352,10 @@ spec. Never write a spec for a case that isn't `reviewStatus: "approved"`.
 
 For each entry in `qa-artifacts/<storyId>/test-plan.json` with
 `reviewStatus: "approved"` and no matching file yet in
-`tests/generated/<storyId>/`:
+`tests/generated/<storyId>/`, apply steps 1–8 below. Write the **first** spec,
+then hand off to Stage 2.5 step 1 to validate it before writing the rest —
+steps 1–8 are per-spec, but step 9 (`npm run verify`) runs once over the
+finished batch, not after each file:
 
 1. **Auth**: if `tests/setup/auth.setup.ts` doesn't exist yet, create it —
    this is wired as a Playwright `setup` project in `playwright.config.ts`
@@ -397,7 +400,9 @@ For each entry in `qa-artifacts/<storyId>/test-plan.json` with
    locators — `getByRole`, `getByLabel`, `getByPlaceholder`, `getByText` —
    over CSS selectors or test-ids that don't exist in the app yet. Only fall
    back to `data-testid` if the app already uses that convention (check existing
-   code first).
+   code first). **Read "Flakiness rules" below before writing the first
+   assertion** — they cover waiting, isolation, and test data, and are the
+   difference between a suite that holds up in CI and one that doesn't.
 5. Write one `test()` per test case (not per step) so the report maps 1:1
    back to the story's test plan. Put the `TC-xxx` id in the test title, e.g.
    `test('TC-004: shows inline error for empty shipping address', ...)`.
@@ -414,11 +419,93 @@ For each entry in `qa-artifacts/<storyId>/test-plan.json` with
    field value exists, read the actual component file — or the Postman
    collection's example payloads/responses, if provided — to confirm before
    writing the assertion.
-9. After writing (or editing) a spec, run `npm run verify` (typecheck +
-   lint). Fix any error before moving to Stage 2.5 — a locator/import typo
-   caught here is a one-line fix; the same typo caught only by a failing
-   Stage 2.5 dry-run wastes a full Playwright run figuring out what should
+9. Run `npm run verify` (typecheck + lint) **once after writing the whole
+   batch of specs**, not after each one — `tsc` is a whole-program check, so
+   re-running it per spec re-checks every earlier spec for nothing. One pass
+   at the end surfaces every locator/import typo together, and they're
+   usually the same one-line fix repeated. Fix all of them before Stage 2.5:
+   a typo caught by the compiler is cheap; the same typo caught only by a
+   failing dry-run wastes a full Playwright run figuring out what should
    have been a compiler error.
+
+### Flakiness rules — every spec, no exceptions
+
+These seven are where generated Playwright tests actually go wrong. They are
+not style preferences: each one produces a test that passes on your machine and
+fails in CI, or — worse — one that passes while asserting nothing. Check every
+spec against this list before Stage 2.5.
+
+**1. Never `expect(await ...)`. Let the assertion do the waiting.**
+`expect(locator)` auto-retries until timeout; resolving the value first throws
+that away and asserts a single instant.
+```ts
+expect(await page.getByRole('alert').isVisible()).toBe(true);  // WRONG — no retry
+await expect(page.getByRole('alert')).toBeVisible();           // RIGHT
+```
+`toHaveText`, `toHaveCount`, `toHaveValue`, `toBeEnabled` all retry the same
+way. This is the single largest source of flaky generated tests.
+
+**2. Never `page.waitForTimeout()`. Wait for a signal, not a duration.**
+A fixed sleep encodes a guess about how fast a machine is. It is too short on
+a loaded CI box and wasted time everywhere else.
+```ts
+await page.waitForTimeout(1000);                        // WRONG — guess
+await expect(listbox.getByRole('option')).toHaveCount(3);  // RIGHT — the real signal
+await page.waitForResponse(r => r.url().includes('/search'));  // RIGHT — the real event
+```
+For a debounced search field, wait for the *response* or the rendered options —
+never `debounceMs + padding`, which has no margin for a slow round trip. The
+one legitimate use is a deliberate human-visible pause (the watch-mode banner
+in `tests/support/fixtures.ts`), never synchronization.
+
+**3. Every test must stand alone.** Assume tests run in parallel, in any
+order — `fullyParallel: true` is set, and Stage 2.5 step 2 runs the story's
+specs concurrently. A test that needs an earlier test's record to exist is not
+a test, it's half of one. Each `test()` seeds what it needs (step 7 above),
+acts, asserts. Never share mutable state at module scope; never use
+`test.describe.serial` to paper over a dependency you could have removed.
+
+**4. Use unique data per test run, and clean up what you create.** Two workers
+creating `"Test Article"` collide, and yesterday's leftovers make today's
+"no results" case fail. Derive a unique value per test, and delete via API in
+`test.afterEach` — UI teardown is slow and fails when the test already left the
+page somewhere unexpected.
+```ts
+const title = `qa-${storyId}-${test.info().testId}`;  // unique per test
+let createdId: string | undefined;
+test.afterEach(async ({ request }) => {
+  // Guard: afterEach still runs when the test failed before creating anything.
+  if (createdId) await request.delete(`/api/articles/${createdId}`);
+});
+```
+
+**5. Do not mock the backend.** Coding agents mock substantially more than
+humans do ([Hora & Robbes, MSR 2026](https://arxiv.org/abs/2602.00409)), and in
+an e2e suite a mock deletes the exact integration this loop exists to verify —
+a mocked save can never catch the CMS→public-page divergence in the
+data-integrity taxonomy. Use real requests against the real dev server.
+`page.route` is legitimate only to *force a state you cannot otherwise reach*
+(a 500 for an error-handling case, an offline condition) — never to make a
+passing test easier to write.
+
+**6. Prefer `locator(...)` over page-level shortcuts.** `page.click(sel)`
+re-resolves the selector each call and skips the retry semantics that make
+locators robust under animation and re-render.
+```ts
+await page.click('.submit');                    // WRONG
+await page.getByRole('button', { name: 'Save' }).click();  // RIGHT
+```
+
+**7. Use `expect.soft` when one case checks many independent fields.** A hard
+assert on field 1 hides whether fields 2–8 are also broken, turning one CMS
+form bug into eight sequential fix-and-rerun cycles. Soft assertions collect
+every mismatch in one run; the test still fails.
+```ts
+await expect.soft(row.getByTestId('status')).toHaveText('Published');
+await expect.soft(row.getByTestId('author')).toHaveText('A. Sharma');
+```
+Use a hard `expect` for the case's central claim, soft for the field-by-field
+sweep around it.
 
 ### Asserting on network calls — applies to EVERY story, not just `api-contract` cases
 
@@ -500,25 +587,49 @@ unless the ticket is itself an accessibility fix. If a violation is a known,
 accepted issue predating this story (not introduced by it), say so in the
 report rather than silently widening the assertion to hide it.
 
-## Stage 2.5 — Dry-run each spec (do not batch this)
+## Stage 2.5 — Dry-run: first spec alone, then the rest in one batch
 
-**Goal:** catch a locator/race/timing bug against 1 test, in isolation, while
-it's cheap — instead of discovering it inside a slow, multi-minute Stage 3
-full-suite run where every fix means a full re-run to see if it worked.
+**Goal:** catch a locator/race/timing bug while it's cheap — instead of
+discovering it inside a slow, multi-minute Stage 3 full-suite run where every
+fix means a full re-run to see if it worked.
 
-1. Immediately after writing each spec in Stage 2 — before moving on to the
-   next test case — run it by itself:
+The **first** spec is worth checking alone, because it's what validates the
+foundation every later spec inherits: that `auth.setup.ts` produces a usable
+`storageState`, that the `tests/support/<app>/` helper selectors match the real
+DOM, that the `app-notes.md` quirks hold. A bug there is a bug in all N specs.
+Once it passes, specs 2..N are mostly recombinations of validated pieces, so
+checking them one at a time buys much less than it costs.
+
+1. **Dry-run the first spec by itself**, before writing any others:
    `npx playwright test tests/generated/<storyId>/<file>.spec.ts --workers=1 --retries=0`
    `--retries=0` overrides the project default here specifically: a retry
    exists to separate real bugs from flakes in the full Stage 3 run, but
    during solo iteration a deterministic bug (wrong locator, bad
    assumption) fails identically both times — the retry just doubles how
-   long it takes to see the failure and start fixing it. Drop the flag
-   (i.e. use the config default) once you're re-running a spec that's
-   already passing, to catch any lingering flakiness before moving on.
-2. If it fails, form a root-cause hypothesis before touching anything (same
+   long it takes to see the failure and start fixing it.
+
+   Fix until it passes. **Do not write the remaining specs until it does** —
+   writing 10 specs on top of a broken auth setup or a wrong helper selector
+   means fixing the same bug 10 times.
+
+2. **Then write the remaining specs and dry-run them as one batch:**
+   `npx playwright test tests/generated/<storyId>/ --retries=0`
+   Omit `--workers=1` so they run in parallel (`fullyParallel: true` is
+   already set in `playwright.config.ts`). Triage every failure from that
+   one run together using step 3 below — failures sharing a root cause are
+   usually obvious side by side, and fixing them as a group is what makes
+   this faster than the one-at-a-time loop.
+
+   Re-run the batch after fixing. If a spec fails twice for reasons you don't
+   understand, drop back to running that one alone with `--workers=1` — a
+   failure that only appears under parallelism is itself a finding (shared
+   test data, an order dependency), and it belongs in `app-notes.md`.
+3. If it fails, form a root-cause hypothesis before touching anything (same
    triage categories as Stage 4: real app bug vs brittle test vs flake).
-   Common test-authoring bugs to check for first (see
+   Re-read the spec against "Flakiness rules" in Stage 2 first — a failure
+   that only shows up under parallelism is almost always rule 3 (a hidden
+   dependency between tests) or rule 4 (colliding test data). Other common
+   test-authoring bugs, in rough order of frequency (see
    `tests/support/<app>/app-notes.md`):
    - a "before" count/value read immediately after `page.goto`, before the
      app's first async load has resolved
@@ -530,11 +641,12 @@ full-suite run where every fix means a full re-run to see if it worked.
      concurrently narrowing/changing that same list — re-fetch fresh state
      immediately before each iteration's action, don't trust a stale
      snapshot from before the loop started.
-3. Fix and re-run in isolation until it passes (or produces a legitimate,
-   understood skip) before writing the next spec. Do not defer this to
-   Stage 4 — fixing N accumulated bugs against one slow full-suite run is
-   much more expensive than fixing them one at a time here.
-4. If a fix reveals something about the app or framework worth remembering
+4. Fix and re-run until every spec passes (or produces a legitimate,
+   understood skip) before moving to Stage 3. Do not defer this to Stage 4 —
+   a bug found here is fixed against a targeted re-run of one story's
+   folder; the same bug found in Stage 4 costs a full-suite run per fix
+   attempt, and a false `READY FOR QA` if it's missed.
+5. If a fix reveals something about the app or framework worth remembering
    (not specific to this one test), add a line to
    `tests/support/<app>/app-notes.md` so the next story doesn't hit the same
    thing.
