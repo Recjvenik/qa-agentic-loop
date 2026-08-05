@@ -24,15 +24,45 @@ against the app in ../my-app
 ```
 
 For the non-interactive Stage 1 script, point `QA_AGENT_CMD` at your CLI's
-headless mode (the command that takes a prompt as its final argument and exits).
-Check your CLI's `--help` for the right flags — the example below is
-illustrative, not verified:
+headless mode — the command that takes a prompt as its final argument and exits.
+It defaults to Claude Code when unset.
+
+### Antigravity (`agy`)
+
+Verified against `agy` v1.0.14. **The binary is `agy`, not `antigravity`** — on
+Linux `antigravity` is the IDE launcher (a VS Code fork) and will open a GUI
+rather than run an agent.
 
 ```bash
-QA_AGENT_CMD="your-agent-cli run --allow-all" npm run qa:plan -- CAR-12345 ../my-app
+QA_AGENT_CMD="agy -p --dangerously-skip-permissions --print-timeout 30m --add-dir ../cnext-frontend-cms" \
+  npm run qa:plan -- CAR-12345 ../cnext-frontend-cms
 ```
 
-It defaults to Claude Code when unset.
+Why each flag:
+
+- `-p` (`--print`) — run one prompt non-interactively and exit.
+- `--dangerously-skip-permissions` — auto-approve tool calls. Without it an
+  unattended run blocks on an approval prompt that never renders.
+- `--print-timeout 30m` — **the default is 5m, which is too short.** Stage 1
+  reads a ticket, a PRD and the app's source before writing a plan.
+- `--add-dir <app path>` — the app under test lives *outside* this repo
+  (`app.path` in `qa.config.json`), so it must be added to the workspace or the
+  agent cannot read the source Stage 1 depends on.
+- `--model <name> --effort low|medium` — optional. Some models reject `--model`
+  without `--effort`; run `agy models` to list them.
+
+Two known rough edges, both reproduced locally:
+
+- **Piped output is silently dropped.** `agy -p` can exit 0 with nothing on
+  stdout when stdout isn't a TTY (upstream issues
+  [#76](https://github.com/google-antigravity/antigravity-cli/issues/76),
+  [#318](https://github.com/google-antigravity/antigravity-cli/issues/318)).
+  Run `npm run qa:plan` from a real terminal, or wrap it:
+  `script -qec "npm run qa:plan -- CAR-12345 ../my-app" /dev/null`.
+- **`invalid project ID`** in `~/.gemini/antigravity-cli/log/cli-*.log` means the
+  CLI has a stale Google Cloud project bound to it. Retry with `--project <id>`
+  or `--new-project`. This is an `agy` account/setup issue, not a repo issue —
+  confirm `agy -p "say OK"` works standalone before blaming the loop.
 
 ## Rules that are not negotiable
 

@@ -15,8 +15,11 @@
 #   npm run qa:plan -- CAR-17312 ../academia-frontend-cms
 #   bash scripts/qa-plan.sh CAR-17312 ../academia-frontend-cms
 #
-#   # with a different agent (check that CLI's docs for its headless flags):
-#   QA_AGENT_CMD="antigravity run --allow-all" npm run qa:plan -- CAR-17312 ../my-app
+#   # with a different agent -- Antigravity (agy), verified against v1.0.14.
+#   # Note --print-timeout: the 5m default is too short for Stage 1, and
+#   # --add-dir is required because the app under test sits outside this repo.
+#   QA_AGENT_CMD="agy -p --dangerously-skip-permissions --print-timeout 30m --add-dir ../my-app" \
+#     npm run qa:plan -- CAR-17312 ../my-app
 
 set -euo pipefail
 
